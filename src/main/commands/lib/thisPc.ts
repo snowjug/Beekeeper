@@ -202,16 +202,20 @@ export function asksThisPc(text: string): boolean {
   );
 }
 
-/** What the user says they wrote or kept ("did I write", "I've saved"); "how do I save" says neither. */
+/** What the user says they wrote or kept, or asks whether they have ("did I write", "I've saved", "is there anything"); "how do I save" says none of it. */
 const I_KEPT =
-  /\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b/;
-/** "what's in my notes", "what do my documents say". */
+  /\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b/;
+/** "what's in my notes", "what do my documents say", "does my history mention …", "which of my documents …". */
 const MINE_SAYS =
-  /\bwhat(?:'s|\s+is|\s+do\s+i\s+have)\s+(?:written\s+)?(?:in|on)\s+my\s+(?:notes|documents|docs|files|folders|history|clipboard)\b|\bwhat\s+(?:(?:do|does)\s+)?my\s+(?:notes|documents|docs|files|history)\s+(?:say|says|mention|mentions|contain|contains)\b/;
+  /\bwhat(?:'?s|\s+is|\s+was|\s+do\s+i\s+have)\s+(?:(?:written|saved|noted)\s+)?(?:in|on)\s+my\s+(?:notes|documents|docs|files|folders|history|clipboard)\b|\bwhat\s+my\s+(?:notes|documents|docs|files|history)\s+(?:say|says|mention|mentions|contain|contains)\b|\b(?:do|does|did)\s+(?:any\s+of\s+)?my\s+(?:notes|documents|docs|files|history)\s+(?:say|mention|contain)\b|\bwhich\s+(?:of\s+)?my\s+(?:notes|documents|docs|files)\b/;
+/** "go through my documents and …" looks through them, unless it asks how that is done. */
+const GO_THROUGH =
+  /\bgo(?:ing)?\s+through\s+(?:all\s+(?:of\s+)?)?my\s+(?:notes|documents|docs|files|history|downloads)\b/;
 
-/** A question about what is in the user's own things, with no word for looking: "what did I write in my notes about …", "what do my notes say about …". */
+/** A question about what is in the user's own things, or a look through them by other words: "what did I write in my notes about …", "go through my documents and …". */
 function recallsMine(plain: string): boolean {
   if (MINE_SAYS.test(plain)) return true;
+  if (GO_THROUGH.test(plain) && !ASKS_HOW.test(plain)) return true;
   const kept = I_KEPT.exec(plain);
   return kept !== null && IN_MY_THINGS.test(plain.slice(kept.index));
 }
