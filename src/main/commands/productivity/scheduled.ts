@@ -439,26 +439,58 @@ export function cancelResult(
   }
 }
 
-/** Every one is to be cancelled, which was said aloud: a button does it. */
-function askToCancelAll(ctx: RunContext, spec: NounSpec, count: number): CommandResult {
-  const which = count === 1 ? `your ${spec.name}` : `all ${count} ${spec.name}s`;
+/**
+ * Every one is to be cancelled, which was said aloud: a button does it. It cancels the records that run now, and none that
+ * is set after the question.
+ */
+function askToCancelAll(
+  ctx: RunContext,
+  spec: NounSpec,
+  running: readonly TimerRecord[],
+): CommandResult {
+  const which = running.length === 1 ? `your ${spec.name}` : `all ${running.length} ${spec.name}s`;
+  const ids = running.map((record) => record.id);
+  let result: CommandResult | undefined;
+  const question = ctx.services.confirm.request({
+    action: 'timers-cancel',
+    title: `Cancel ${which}?`,
+    confirmLabel: running.length === 1 ? 'Yes, cancel it' : 'Yes, cancel all',
+    danger: true,
+    run: () => {
+      result = cancelAsked(ctx, spec, ids);
+      return Promise.resolve();
+    },
+    outcome: () => result?.cards[0],
+  });
+  return { cards: [question], speech: `Cancel ${which}?`, pin: true };
+}
+
+/** Cancels the records that were asked about: one that ended in the meantime is no longer there to cancel. */
+function cancelAsked(ctx: RunContext, spec: NounSpec, ids: readonly string[]): CommandResult {
+  let cancelled = 0;
+  try {
+    ctx.services.timers.assertReadable?.();
+    for (const id of ids) {
+      if (ctx.services.timers.cancel(id)) cancelled += 1;
+    }
+  } catch (error) {
+    if (error instanceof StoreLockedError) return timersInUse(ctx, spec, cancelled);
+    throw error;
+  }
+  return cancelled === 0 ? justFinished(ctx, spec) : cancelledAll(ctx, spec, cancelled);
+}
+
+function justFinished(ctx: RunContext, spec: NounSpec): CommandResult {
   return {
     cards: [
       statusCard(ctx, {
-        tone: 'warning',
+        tone: 'neutral',
         icon: ICONS[spec.type],
-        title: `Cancel ${which}?`,
-        actions: [
-          {
-            type: 'command',
-            label: count === 1 ? 'Cancel it' : 'Cancel all',
-            text: `cancel all ${spec.name}s`,
-          },
-        ],
+        title: `That ${spec.name} just finished`,
       }),
     ],
-    speech: `Cancel ${which}?`,
-    pin: true,
+    speech: `That ${spec.name} just finished.`,
+    autoCloseMs: 2500,
   };
 }
 
@@ -484,7 +516,7 @@ function cancelRecords(
       autoCloseMs: 2500,
     };
   }
-  if (ask && target.kind === 'all') return askToCancelAll(ctx, spec, running.length);
+  if (ask && target.kind === 'all') return askToCancelAll(ctx, spec, running);
 
   const selected = selectRecords(running, target);
   if (selected.length === 0) {
@@ -507,19 +539,7 @@ function cancelRecords(
     if (ctx.services.timers.cancel(record.id)) cancelled.push(record);
   }
   const only = cancelled[0];
-  if (only === undefined) {
-    return {
-      cards: [
-        statusCard(ctx, {
-          tone: 'neutral',
-          icon: ICONS[spec.type],
-          title: `That ${spec.name} just finished`,
-        }),
-      ],
-      speech: `That ${spec.name} just finished.`,
-      autoCloseMs: 2500,
-    };
-  }
+  if (only === undefined) return justFinished(ctx, spec);
   if (target.kind !== 'all') {
     return {
       cards: [timerCard(ctx, only, 'cancelled')],
@@ -527,21 +547,25 @@ function cancelRecords(
       autoCloseMs: 2500,
     };
   }
+  return cancelledAll(ctx, spec, cancelled.length);
+}
+
+function cancelledAll(ctx: RunContext, spec: NounSpec, cancelled: number): CommandResult {
   return {
     cards: [
       statusCard(ctx, {
         tone: 'success',
         icon: 'check',
         title:
-          cancelled.length === 1
+          cancelled === 1
             ? `Cancelled your ${spec.name}`
-            : `Cancelled ${count(cancelled.length, spec.name)}`,
+            : `Cancelled ${count(cancelled, spec.name)}`,
       }),
     ],
     speech:
-      cancelled.length === 1
+      cancelled === 1
         ? `${capitalize(spec.name)} cancelled`
-        : `All ${count(cancelled.length, spec.name)} cancelled`,
+        : `All ${count(cancelled, spec.name)} cancelled`,
     autoCloseMs: 2500,
   };
 }

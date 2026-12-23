@@ -275,6 +275,10 @@ export type ConfirmAction =
   | 'content-transfer'
   /** A task about the user's own things is started: the card says that the words go to the model that plans tasks. */
   | 'start-task'
+  /** The newest note is deleted, asked for aloud; the card says which note. */
+  | 'note-delete'
+  /** The timers, alarms or reminders that were running when it was asked for aloud are cancelled; the card says how many. */
+  | 'timers-cancel'
   /** A step that an agent wants to take; Guardian asks before it runs. */
   | 'agent-action';
 
