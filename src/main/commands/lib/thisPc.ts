@@ -54,8 +54,10 @@ export const THIS_PC = String.raw`(?:my|this)\s+(?:pc|computer|laptop)`;
 export const POLITE = String.raw`(?:\s+(?:please|now|right\s+now|today|tonight|for\s+me|thanks|thank\s+you|a\s+lot|so\s+much|very\s+much|okay|ok|too|also|as\s+well|first|again|quickly|real\s+quick|asap))*`;
 
 const STUFF = String.raw`(?:all\s+(?:of\s+)?)?my\s+(?:stuff|things)`;
-/** The user's own things by the word for them: folders, and what Beekeeper keeps. */
-const OWN_THINGS = String.raw`(?:all\s+(?:of\s+)?)?my\s+(?:files|documents|docs|downloads|desktop|pictures|photos|folders?|notes|reminders|(?:browser\s+)?history|clipboard(?:\s+history)?)`;
+/** The words for the user's own things: folders, and what Beekeeper keeps. */
+const OWN_NOUN = String.raw`(?:files|documents|docs|downloads|desktop|pictures|photos|folders?|notes|reminders|(?:browser\s+)?history|clipboard(?:\s+history)?)`;
+/** The user's own things by the word for them. */
+const OWN_THINGS = String.raw`(?:all\s+(?:of\s+)?)?my\s+${OWN_NOUN}`;
 /** The words with which a request looks for something. */
 const SEARCHES = String.raw`(?:search(?:\s+for)?|look\s+(?:for|up)|lookup|find|locate|show(?:\s+me)?|get(?:\s+me)?)`;
 const LOOK_IN = String.raw`^(?:search|look)\s+(?:through\s+|in\s+|on\s+)?`;
@@ -129,7 +131,7 @@ const EVERYWHERE_LATER = new RegExp(String.raw`${VERB_WITHIN}\s+.+\s+everywhere$
  * request, never whether she is given it (the user says so), so that it may take what only seems to hand something on. No part of it is tried over and over (the words can be long).
  */
 const HANDS_ON =
-  /^(?:send|e-?mail|mail|message|share|forward|attach|copy|move|save|print|post|upload|open|read|show|tell|give|summari[sz]e|translate|rename|delete|play|put|add)\b.*?\b(?:it|them|this|that|these|those|one|ones|results?|files?|documents?)\b/;
+  /^(?:send|e-?mail|mail|message|share|forward|attach|copy|move|save|print|post|upload|open|read|show|tell|give|summari[sz]e|translate|rename|delete|play|put|add)\b.*?\b(?:it|them|this|that|these|those|one|ones|results?|files?|documents?|docs?|pdfs?|what\s+(?:you\s+)?(?:found|find))\b/;
 const JOINS =
   /\s+(?:and\s+then|and|then|after\s+that|afterwards|after\s+which)\s+|\s*[,;]\s*|\.\s+/;
 
@@ -202,12 +204,46 @@ export function asksThisPc(text: string): boolean {
   );
 }
 
+/** What the user says they wrote or kept, or asks whether they have ("did I write", "I've saved", "is there anything"); "how do I save" says none of it. */
+const I_KEPT =
+  /\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b/;
+/** "what's in my notes", "what did my documents say", "does my history mention …", "which of my documents …". */
+const MINE_SAYS = new RegExp(
+  String.raw`\bwhat(?:'?s|\s+is|\s+was|\s+do\s+i\s+have)\s+(?:(?:written|saved|noted)\s+)?(?:in|on)\s+my\s+${OWN_NOUN}\b|\bwhat\s+my\s+${OWN_NOUN}\s+(?:say|says|mention|mentions|contain|contains)\b|\b(?:do|does|did)\s+(?:any\s+of\s+)?my\s+${OWN_NOUN}\s+(?:say|mention|contain)\b|\bwhich\s+(?:of\s+)?my\s+${OWN_NOUN}\b`,
+);
+/** "go through my documents and …" looks through them. */
+const GO_THROUGH = new RegExp(String.raw`\bgo(?:ing)?\s+through\s+${OWN_THINGS}\b`);
+/** "in my notes", "from my documents": anywhere in a sentence, at its start as well. */
+const MY_PLACE = new RegExp(
+  String.raw`(?:^|\s)(?:on|in|through|across|from)\s+${OWN_THINGS}(?=[\s,;.?!]|$)`,
+);
+/** How something is done: "how do I …", "how did I …", "the best way to …". */
+const HOW_TO =
+  /\bhow\s+(?:to|do|can|could|should|would|does|did)\b|\b(?:best\s+)?ways?\s+(?:to|of)\b/;
+
+/**
+ * A question about what is in the user's own things, or a look through them by other words, in one sentence: "what did I write in my notes about …", "in my notes what did I write …",
+ * "go through my documents and …". A question of how it is done asks that before it says any of it; "go through my documents about how we priced it" does not.
+ */
+function recallsMine(plain: string): boolean {
+  return plain.split(/[.?!;]+(?=\s|$)/).some((sentence) => {
+    const kept = MY_PLACE.test(sentence) ? I_KEPT.exec(sentence) : null;
+    const at = [MINE_SAYS.exec(sentence), GO_THROUGH.exec(sentence), kept].flatMap((found) =>
+      found === null ? [] : [found.index],
+    );
+    if (at.length === 0) return false;
+    const how = HOW_TO.exec(sentence);
+    return how === null || how.index > Math.min(...at);
+  });
+}
+
 /** Whether no command that sends words out may take them: a search of this PC, one that says which of the user's own things it looks in, or a video or a sound on this PC. */
 export function keepsWords(text: string): boolean {
   if (asksThisPc(text) || MY_OWN_IN_HINDI.test(maskQuotes(text))) return true;
   return [text, ...partsOf(text)].some((part) => {
     if (namesMyThings(part) || namesMyThings(spelled(part)) || looksInMine(part)) return true;
     const plain = maskQuotes(part);
+    if (recallsMine(plain)) return true;
     return PLAYING.test(plain) && (ON_THIS_PC.test(plain) || IN_MY_THINGS.test(plain));
   });
 }

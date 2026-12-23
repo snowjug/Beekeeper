@@ -161,14 +161,18 @@ function useCheck() {
 
   const run = async (): Promise<void> => {
     setChecking(true);
-    let result: HealthCheck;
+    let result: HealthCheck | null;
     try {
       result = await controller.bridge.invoke('doctor:check');
+      // One is under way that the page did not know of yet: this click waits for that one (c-cor 234035 F1).
+      if (!result.ok && result.reason === 'busy') {
+        result = await controller.bridge.invoke('doctor:pendingCheck');
+      }
     } catch (error) {
       controller.report('doctor:check', error);
       result = { ok: false, reason: 'failed' };
     }
-    setCheck({ under: sessions, result });
+    if (result !== null) setCheck({ under: sessions, result });
     setChecking(false);
   };
 
@@ -216,7 +220,7 @@ export function HealthGroup({ generation }: { generation: string }) {
   return (
     <SettingsGroup
       title="Health now"
-      footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
+      footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. What a check found stays in memory for half an hour, so that this page shows it when you come back. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
     >
       {live === null || live.ok ? (
         <dl className="grid grid-cols-2 gap-3 px-4 py-3">

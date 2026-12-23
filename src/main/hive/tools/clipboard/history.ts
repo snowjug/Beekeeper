@@ -175,29 +175,26 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
   let started = false;
   /** Until when a change of the clipboard is where the history begins again (`hush`). */
   let quietUntil = 0;
-  /** The copies that are not recorded when they come (`disown`). */
+  /** The copies that are owed (`disown`). Until its deadline, nothing that the program of one copies is recorded: its owed copy cannot be told from its other ones. */
   let owed: OwedCopy[] = [];
 
   const recording = (): boolean => deps.policy().enabled && !deps.isPrivate();
 
   /**
-   * Whether the clipboard holds one of the copies that are owed: made since its keys by its program, which is told once, or by a program that cannot be told (it is left out too, and the copy is still
-   * awaited).
+   * Whether the clipboard holds a copy of a program that owes one, made since its keys: by that process, by another of its name (a program may copy through one), or by one that cannot be told. A copy that
+   * changes while its maker is asked is weighed again, as the next one.
    */
   function isOwed(sequence: number): boolean {
     owed = owed.filter((copy) => deps.now() < copy.until);
     if (owed.length === 0) return false;
     const owner = deps.probe.owner();
-    const index = owed.findIndex(
+    return owed.some(
       (copy) =>
         sequence !== copy.before &&
         (owner === null ||
           owner.pid === copy.pid ||
           (copy.app !== null && sameProgram(copy.app, owner.app))),
     );
-    if (index < 0) return false;
-    if (owner !== null) owed.splice(index, 1);
-    return true;
   }
 
   const persisting = (): boolean => {
@@ -367,8 +364,6 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       // While it is hushed, and at the first look after that, the clipboard as it stands is the new beginning.
       baseline = deps.now() < quietUntil;
       lastSequence = sequence;
-      // A copy that was owed and is part of the new beginning has come.
-      isOwed(sequence);
       return;
     }
     if (sequence === lastSequence) return;

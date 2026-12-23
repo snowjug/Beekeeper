@@ -359,7 +359,9 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         owner !== null &&
         (owner.pid === window.pid || (window.app !== null && sameProgram(window.app, owner.app)));
       if (!itsOwn) return refused('moved', { app });
-      owed.delete(window.pid);
+      // A copy of a private request stays owed until its deadline: another window of the process may have written this one. A plain one is settled by the process of the window.
+      const privately = asked.private || deps.isPrivate() || session !== asked.session;
+      if (!privately && owner.pid === window.pid) owed.delete(window.pid);
       return copy;
     } finally {
       release?.();

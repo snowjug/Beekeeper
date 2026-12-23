@@ -160,8 +160,9 @@ Beekeeper (about a hundred and forty codes, and the events of the log that the d
 is made of the words of the table and none of yours. The words that you wrote to ask reach the model as any words of yours do (to a model on this PC they stay here, and to a model in the cloud they go with the task,
 to the provider that you chose under AI and to no other service).
 While the doctor is on, its page in Settings can also show the health of this PC to you: how busy the processors are, the memory in use, the room on the drive of Windows and the time since it started,
-read every few seconds while you look at the page, and, when you press **Check now**, the same check as a task's, with the programs that use the most. It is read on this PC for your eyes, kept nowhere
-and sent nowhere, and no model takes part. It is your own doing, so it asks no question of Guardian and writes nothing in the audit log, and it is refused when the permission for what runs on this PC
+read every few seconds while you look at the page, and, when you press **Check now**, the same check as a task's, with the programs that use the most. It is read on this PC for your eyes and sent
+nowhere, and no model takes part. What a check found is kept in memory, never on disk, for half an hour, so that the page shows it when you come back, and is dropped sooner when a switch of the doctor turns,
+the memory is forgotten, a private session begins or ends, the permission for what runs on this PC is set to Never or Beekeeper ends. It is your own doing, so it asks no question of Guardian and writes nothing in the audit log, and it is refused when that permission
 is set to Never.
 With **Remember what the doctor finds** on (off until you turn it on), Beekeeper also notes on this PC, sealed for your Windows account, which kinds of problem your checks found and on which days (and, when
 closing a program was measured to help, that program's name), and says it with what a later check finds, and so to the model that plans that task (see the table above). Nothing is noted or said of a private task or session, and Settings > Doctor lists it and forgets it.
@@ -319,8 +320,8 @@ recorded and what looks like a password, a key or a card number is not read. The
 Pasting what you copied into another app (Settings > Tools > Paste into other apps, off until you turn it on) works when you ask in the bar ("paste what I copied into Notepad"): you are shown the window and the
 beginning of the text and asked first, and Beekeeper presses Ctrl+V in that window. Nothing is kept by it, and nothing is sent to a model or anywhere else; the program that you paste into gets the text, as when you
 paste yourself. The log of Guardian says which program and how many characters, never the text. "Copy the selected text from Chrome into Notepad" also presses Ctrl+C in the app that you name (or in the window that
-you were in when you opened the bar), so the selection goes onto your clipboard before you are asked; that is said on the card. If a private session ends before that program has answered, the history does not
-keep what it copies when it does (its next copy within ten minutes is left out).
+you were in when you opened the bar), so the selection goes onto your clipboard before you are asked; that is said on the card. When that was in a private session (a busy program may answer late), the history
+keeps nothing that program copies until ten minutes after the request.
 
 Arranging windows (Settings > Tools > Arrange my windows, off until you turn it on) moves, sizes and minimizes windows when you ask in the bar, and puts them back when you say so. While the switch is on,
 each time the bar comes up Beekeeper notes which window was in front, so that "this window" means it: that is kept in memory for ten minutes. What it did is kept in memory too (the last 10 arrangements, for half

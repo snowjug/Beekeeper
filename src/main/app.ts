@@ -1196,10 +1196,8 @@ export function bootstrap(mainDir: string): AppContext {
     trends: doctorTrends,
     logger,
   });
-  // What a check of the Doctor page finds after a private session began is shown to no page that asks later.
-  privateSession.onChange((on) => {
-    if (on) doctorPage.letGo();
-  });
+  // What a check of the Doctor page found is shown to no page that asks after a private session began or ended: a check made during one is not kept after it.
+  privateSession.onChange(() => doctorPage.letGo());
   // The notices of the doctor (DO-17), off until "Tell me when something needs attention" is on: the figures are looked at once a minute, with no helper and no program named, and only the
   // times of the notices are kept, sealed. Nothing is looked at in a private session, while Guardian says Never for what runs on this PC, or while the session is locked.
   const doctorNotices = createNoticeStore({
@@ -1730,7 +1728,12 @@ export function bootstrap(mainDir: string): AppContext {
     }
     live.settingsChanged();
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
-    if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
+    if (!previous.guardian.readOnly && next.guardian.readOnly) {
+      confirmations.cancelChanges();
+      // Nothing is pointed out in read-only mode (ME-14): what was offered is void, and the bar drops its card.
+      learned.suggest.switched();
+      windows.send('assistant', 'suggestions:withdrawn', null);
+    }
     // The microphone was switched off (GU-01): what records lets go of it, and whatever a page says or does, what may still hold it is destroyed. (The bar's own settings
     // listener gives up a capture and goes on with what it says; the wake word is looked at with every change of the voice settings, below.)
     if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {

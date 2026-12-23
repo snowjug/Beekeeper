@@ -21,7 +21,7 @@ import { PALETTE_EVENTS, PALETTE_INVOKE } from './areas/palette.channels';
 import { PLUGINS_INVOKE } from './areas/plugins.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
-import { SUGGESTIONS_INVOKE } from './areas/suggestions.channels';
+import { SUGGESTIONS_EVENTS, SUGGESTIONS_INVOKE } from './areas/suggestions.channels';
 import { WORKFLOWS_EVENTS, WORKFLOWS_INVOKE } from './areas/workflows.channels';
 import { WORKSPACES_EVENTS, WORKSPACES_INVOKE } from './areas/workspaces.channels';
 
@@ -159,6 +159,7 @@ export const EVENT_CHANNELS = {
   ...DRIVE_EVENTS,
   ...MEMORY_EVENTS,
   ...LEARNED_EVENTS,
+  ...SUGGESTIONS_EVENTS,
   ...HISTORY_EVENTS,
   ...WORKFLOWS_EVENTS,
   ...FOCUS_EVENTS,

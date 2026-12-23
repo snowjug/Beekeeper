@@ -36,8 +36,8 @@ export interface DoctorHandlerDeps {
 
 export interface DoctorHandlers {
   /**
-   * What a check under way may hold has been deleted, or may no longer be shown (a switch of the doctor turned, a private session began): a page that asks for it later is
-   * given nothing of it. A check goes on when its page is left or its window closed.
+   * What the check under way, or the last one, may hold has been deleted or may no longer be shown (a switch of the doctor turned, a private session began or ended): a page that asks
+   * for it later is given nothing of it. A check goes on when its page is left or its window closed.
    */
   letGo(): void;
 }
