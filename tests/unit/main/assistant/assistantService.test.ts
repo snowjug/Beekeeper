@@ -1791,6 +1791,22 @@ describe('a request for the Queen', () => {
     'should I sign the acquisition contract in my documents',
     'is it true that the acquisition price is in my documents',
     'can you help me with the acquisition plan in my documents',
+    // c-cor 013257 F1, F2, F4, F5: help-shaped words that ask about what is there, a later part after "and", and other words for where.
+    'why is the acquisition price in my documents so high',
+    'is it possible that the acquisition price is in my documents',
+    'is it a good idea to sign the acquisition contract in my documents',
+    'how do I open the report and the acquisition plan in my documents',
+    'how do I open the report, the acquisition plan in my documents',
+    'how do I save the acquisition plan in my documents',
+    'what is the error message in my documents',
+    'tell me about the crash in my notes',
+    'what is the price inside my documents',
+    "what's inside my downloads",
+    'how do I check what my notes say about the acquisition',
+    // c-sec 014531 F1, F2.
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
+    'how do I organize files and what is the acquisition price in my documents',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1818,6 +1834,8 @@ describe('a request for the Queen', () => {
     // c-adv 010909 F4.
     "how do I see what's in my clipboard",
     'how can I check what is in my downloads',
+    // c-cor 013257 F3.
+    'can you help me organize the files in my documents',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1828,6 +1846,8 @@ describe('a request for the Queen', () => {
   it.each([
     'the acquisition plan in my documents',
     'here is how to help: find acquisition-917 on my pc',
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
   ])('gives no search engine "%s"', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
