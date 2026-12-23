@@ -645,15 +645,20 @@ fragment!(
         reads!(),
         "|",
         file_verbs!(),
-        r")\s+(?:me\s+)?(?:(?:my|our)\s+",
+        r")\s+(?:me\s+)?(?:(?:in|inside|from|into|to|of)\s+)?(?:(?:my|our)\s+",
         words_before!(),
-        r"|(?:(?:the|this|that|all|every)\s+)?(?:",
-        qualifiers!(),
-        r#"\s+)*)(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?"#,
+        r#"|(?:(?:the|this|that|all|every)\s+)?(?:(?!(?:about|how|to|of|for|on|with|and|or|is|are|a|an|the|my|your|i|you)(?=\s))[\w'-]+\s+){0,3})(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?"#,
         profile!(),
         r"[\\/](?=[^\s\\/])"
     )
 );
+/// A loop or a condition of Python on a frame's source line ("for x in d:", 'assert path == "d:\…"'), whose "d:" and
+/// quoted path are the program's.
+macro_rules! code_line {
+    () => {
+        r#"(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.\[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:|(?:assert|if|elif|while|return)\s+[\w.\[\]]+\s*(?:==|!=|\bin\b)\s*[a-z]{0,2}(?:"[^"]*"|'[^']*')"#
+    };
+}
 fragment!(written, r#"(?:"[^"]*"|'[^']*'|[^\s"',]+)"#);
 fragment!(quoted_path, r#"(?:"[^"]*"|'[^']*')"#);
 fragment!(
@@ -748,10 +753,12 @@ patterns! {
     // `ASKS_IN_MESSAGE`, and the words before it that make it no request.
     ASKS_IN_MESSAGE = r"(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()";
     NOT_ASKING = r"\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?$";
-    OWN_LINES = r#"\bfile\s+"[^"]*\.py[wxi]?",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+(?:\s+(?:(?:[a-z_][\w.\[\]'"]*\s*=|return|with|await|if|elif|while|assert|raise|yield|not|for\s+[a-z_]\w*\s+in)\s*){0,2}(?:[a-z_][\w.]*\(\s*)+[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*,\s*[a-z]{0,2}(?:"[^"]*"|'[^']*'))*)?)?|\bimport\(\s*"[^"]*"\s*\)|\+\s+(?:\$\w+\s*=\s*)?[a-z]+-[a-z]+\s+(?:-[a-z]+\s+)?(?:"[^"]*"|'[^']*'|[a-z]:[\\/][^\s"'?]*)|\bcategoryinfo\s*:\s*\w+:\s*\([a-z]:[\\/][^()]*?:\w+\)|\[[a-z]:[\\/][^\]\[]*?\.\w{0,4}proj\]"#;
+    OWN_LINES = concat!(
+        r#"\bfile\s+"[^"]*\.py[wxi]?",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+(?:\s+(?:"#,
+        code_line!(),
+        r#"|(?:(?:[a-z_][\w.\[\]'"]*\s*=|return|with|await|if|elif|while|assert|raise|yield|not|for\s+[a-z_]\w*\s+in)\s*){0,2}(?:[a-z_][\w.]*\(\s*)+[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*,\s*[a-z]{0,2}(?:"[^"]*"|'[^']*'))*))?)?|\bimport\(\s*"[^"]*"\s*\)|\+\s+(?:\$\w+\s*=\s*)?[a-z]+-[a-z]+\s+(?:-[a-z]+\s+)?(?:"[^"]*"|'[^']*'|[a-z]:[\\/][^\s"'?]*)|\bcategoryinfo\s*:\s*\w+:\s*\([a-z]:[\\/][^()]*?:\w+\)|\[[a-z]:[\\/][^\]\[]*?\.\w{0,4}proj\]"#
+    );
     THEIRS_BESIDE = r"\b(?:my|our)\b|\b(?:in|on|from|inside|within|under|through|across)\s+(?:(?:the|this|that|your)\s+)?(?:[\w-]+\s+){0,2}(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|folder|drive)\b|\b(?:in|on|from)\s+[a-z]:(?![\\/\w])|\bdrive\s+[b-z]\b";
-    // A loop or a condition of code ("for x in d:"), whose "d:" is no drive.
-    CODE_IN = r"\b(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.\[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:";
     A_PATH_MARK = r"[\\/]|[a-z]:";
 
     FAILING = r"\b(?:can(?:'t|not)|cant|couldn't|could not|won't|unable to|failed to)\s+(?:(?:i|we|you|it)\s+)?(?:read|open|load|find|access|write|run)(?:\s+(?:it|(?:this|that|the|my)\s+(?:file|folder)))?\b|\bin\s+(?:my|the|this|our)\s+(?:code|app|script|project|terminal|console|build|program|pipeline|log)\b";
@@ -871,12 +878,11 @@ fn says_more_than_output(message: &str) -> bool {
     let own = without_own(message, &js::match_all(&OWN_LINES, message));
     let beside = without_own(&own, &diagnostic_spans(&own));
     let unquoted = js::replace_all(&QUOTED_IN_MESSAGE, &beside, " ");
-    let said = js::replace_all(&CODE_IN, &unquoted, " ");
     js::test(&MY_PATHS, &beside)
         || asks_in_message(&unquoted)
-        || js::test(&THEIRS_BESIDE, &said)
+        || js::test(&THEIRS_BESIDE, &unquoted)
         // A folder or a drive of theirs as the gate knows one ("on the d: drive").
-        || js::test(&MY_PLACE, &said)
+        || js::test(&MY_PLACE, &unquoted)
         || js::test(&MY_THING, &unquoted)
         // What is quoted is said too, a path aside: 'summary of "the downloads folder"'.
         || js::match_all(&QUOTED_IN_MESSAGE, message)
@@ -1008,6 +1014,7 @@ mod tests {
             "search my pc for payroll",
             "find payroll in my documents",
             "search my private medical notes",
+            "read the tax documents/photos",
         ] {
             assert!(keeps_words(text), "{text}");
         }
@@ -1022,6 +1029,7 @@ mod tests {
             r"typeerror: x is not a function at c:\work\app.js:3:1",
             r"search google for eacces: permission denied, open 'd:\x'",
             r"how do i run .\build.ps1 in powershell",
+            "why does this fail: Traceback (most recent call last):\n  File \"C:\\Users\\me\\a.py\", line 3, in <module>\n    assert path == r\"D:\\data\\input.csv\"\nAssertionError",
         ] {
             assert!(!keeps_words(text), "{text}");
         }
@@ -1031,6 +1039,7 @@ mod tests {
             r"search google for eacces: permission denied then read d:\x",
             r"email professor smith d:\thesis.docx",
             r"run .\build.ps1",
+            r"why does this fail: c:\work\x.ts(12,5): error ts2345: bad. what is the price for acme in d:",
         ] {
             assert!(keeps_words(text), "{text}");
         }
