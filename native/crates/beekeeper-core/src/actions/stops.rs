@@ -60,6 +60,11 @@ impl Ticket {
                 .is_some_and(|request| counts.requests.load(Ordering::SeqCst) != request)
     }
 
+    /// The number of the request among the requests; 0 for a yes, which is none.
+    pub fn number(&self) -> u64 {
+        self.request.unwrap_or_default()
+    }
+
     /// Ends this one alone.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);

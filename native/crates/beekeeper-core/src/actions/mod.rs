@@ -361,10 +361,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         slots: intent.map_or(Value::Null, |intent| intent.slots),
         context: outcome.context.clone().unwrap_or_default(),
         at: machine.now,
+        request: machine.ticket.number(),
     };
     let mut kept = lock(machine.turns);
     // In the order they were asked: a slow answer that ends after a later one does not become the latest.
-    let place = kept.partition_point(|earlier| earlier.at <= turn.at);
+    let place = kept.partition_point(|earlier| earlier.request <= turn.request);
     kept.insert(place, turn);
     let extra = kept.len().saturating_sub(MAX_TURNS);
     kept.drain(..extra);

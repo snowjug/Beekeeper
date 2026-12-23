@@ -826,12 +826,19 @@ fn a_change_that_is_not_on_the_disk_is_not_called_done() {
 fn a_late_answer_does_not_become_the_latest_question() {
     let fake = Fake::default();
     let kept = Kept::default();
-    // "take a note" was asked after the time and answered first.
-    kept.at.set(1000);
-    send(&fake, &kept, "take a note", &json!({}));
-    kept.at.set(0);
-    send(&fake, &kept, "what time is it", &json!({}));
-    kept.at.set(2000);
+    // The time was asked before "take a note" and answered after it, both in the same millisecond.
+    let older = kept.stops.request();
+    let newer = kept.stops.request();
+    for (ticket, text) in [(&newer, "take a note"), (&older, "what time is it")] {
+        with_machine(&fake, &kept, ticket, &|| false, |machine| {
+            submit(
+                &json!({ "text": text, "source": "text" }),
+                &json!({}),
+                machine,
+            )
+        })
+        .unwrap();
+    }
     let answered = send(&fake, &kept, "buy milk", &json!({}));
     assert_eq!(answered["cards"][0]["title"], "Note saved");
 }

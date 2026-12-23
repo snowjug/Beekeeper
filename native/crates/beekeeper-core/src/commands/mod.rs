@@ -63,6 +63,8 @@ pub struct Turn {
     pub context: Value,
     /// When it was made, in milliseconds since the epoch.
     pub at: i64,
+    /// The number of the request among the requests: the turns are in that order.
+    pub request: u64,
 }
 
 pub struct Context<'a> {
