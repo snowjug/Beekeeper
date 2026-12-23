@@ -4,6 +4,7 @@
   // These can take a while: the app answers them off its main thread.
   const slow = new Set([
     'assistant:submit',
+    'assistant:cancelTimer',
     'assistant:cardAction',
     'app:openExternal',
     'app:copyText',

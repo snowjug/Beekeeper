@@ -3,6 +3,7 @@
 //! tools of the system.
 
 mod clipboard;
+pub mod documents;
 mod http;
 pub mod parse;
 pub mod powershell;

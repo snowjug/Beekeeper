@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
 
 use crate::ask;
+use crate::desk::Desk;
 use crate::shell::{self, Shell};
 
 #[tauri::command]
@@ -135,7 +136,8 @@ pub fn ipc(
         "speech:status" => speech_state(),
         "voice:modelStatus" => json!({ "state": "missing", "receivedBytes": 0, "totalBytes": 0,
             "bytesPerSecond": 0, "etaSeconds": null, "attempt": 0, "maxAttempts": 0 }),
-        "hive:tasks" | "assistant:timers" => json!([]),
+        "hive:tasks" => json!([]),
+        "assistant:timers" => app.state::<Desk>().running(),
         "assistant:history" => json!({ "entries": [], "total": 0 }),
         "assistant:recall" | "suggestions:next" => Value::Null,
         "assistant:setPinned" => {
