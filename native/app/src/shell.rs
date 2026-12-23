@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds, pick_screen};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
-use beekeeper_core::{ipc, settings};
+use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents;
 use serde_json::{Value, json};
@@ -398,6 +398,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     register_shortcut(app);
     create_tray(app)?;
     desk::run_clock(app.clone(), wake_clock);
+    let warm_up = std::thread::Builder::new()
+        .name("warm-up".into())
+        .spawn(commands::warm_up);
+    if let Err(error) = warm_up {
+        eprintln!("The first request may be slow: {error}");
+    }
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
     if let Some(file) = settings_file() {
