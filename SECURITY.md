@@ -1511,8 +1511,7 @@ architecture is built around "renderers cannot do anything the main process has 
   whole request back). The model's later prompts leave it out
   (`src/main/commands/lib/thisPc.ts`). One that looks through them or asks what was kept there goes to no task by itself: one that goes on to do something with what is found asks first ("Start a task about your own files?",
   the words shown), and the planner is given them only on the yes, so that no reading of the words, however wrong, sends them; a task that would take a question about what is in them ("check my files for ...") asks first too.
-  A request that only says what to do with files as such (move, rename, sort, delete … "the PDFs in my downloads to documents", every word from a fixed list), or only counts them ("go over my notes and then tell me how
-  many there are", the whole sentence from fixed lists), is a task like any other.
+  A request that only says what to do with files as such (move, rename, sort, delete … "the PDFs in my downloads to documents", every word from a fixed list) is a task like any other.
 - **Everyday tools (HiveTools): the palette of the bar.** Off by default (Settings > Tools > Suggest matches as you type; file names need their own switch and the one of looking for files). The bar asks over two closed
   channels (`palette:query`, `palette:open`: the bar only, strict inputs, failures told in one sentence). A file is named to the bar by a random ref and its path stays in the main process: it is opened, or shown in File
   Explorer, only through the file tools, which look at the switch, Guardian's permission and read-only mode again, and the refs are forgotten when the bar goes away, the settings change or a private session ends. A row of

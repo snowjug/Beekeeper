@@ -384,18 +384,13 @@ const NEXT_STEP = /\s*(?:[,;]|\bthen\b)\s*/;
 const REPORTS =
   /^(?:(?:and|then|also|finally|please)\s+)*(?:tell|show)\s+me\s+(?:the\s+(?:new|old)\s+names|how\s+many(?:\s+(?:files|photos|items|there|are|were|is|in|each|every|folder|folders|you|moved|renamed|copied|deleted))*|what\s+you\s+(?:did|changed|moved|renamed|copied|deleted))\s*[?.!]*$/;
 
-/** A look over things for a count of them, which asks nothing of what they say ("go over my notes and then tell me how many there are"): the whole request, every word from these lists. */
-const ONLY_COUNTS =
-  /^(?:go\s+over|look\s+(?:at|over)|check|review|read|scan)\s+(?:all\s+(?:of\s+)?)?my\s+(?:notes|files|documents|docs|photos|pictures|videos|downloads)(?:\s+folder)?\s*,?\s+(?:and\s+then|and|then)\s+tell\s+me\s+how\s+many(?:\s+(?:notes|files|documents|docs|photos|pictures|videos|there|are|is|i\s+have|in\s+(?:there|total)))*\s*[?.!]*$/;
-
 /**
- * Whether the words ask about what is in the user's own things, rather than only say what to do with them (or count them): a task is given them only on the user's yes. Every step must be one
- * that manages files, or a report of that: "… then read their contents" or "… and email them to sam" asks about them.
+ * Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. Every step must be one that manages
+ * files, or a report of that: "… then read their contents" or "… and email them to sam" asks about them.
  */
 export function asksAboutContent(text: string): boolean {
-  const plain = maskQuotes(text);
-  const clauses = plain.split(NEXT_CLAUSE);
-  if (!clauses.some(asksAboutMine) || ONLY_COUNTS.test(plain.trim())) return false;
+  const clauses = maskQuotes(text).split(NEXT_CLAUSE);
+  if (!clauses.some(asksAboutMine)) return false;
   return !clauses
     .flatMap((clause) => clause.split(NEXT_STEP))
     .map((step) => step.trim())
