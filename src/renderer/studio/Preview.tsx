@@ -228,6 +228,8 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
     setDraft(queue.next);
     if (queue.making) return;
     queue.making = true;
+    // Exports wait for the last box asked for, not only for the one being made.
+    const release = controller.holdExports();
     void (async () => {
       while (queue.next) {
         const next = queue.next;
@@ -235,6 +237,7 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
         if (queue.next === next) queue.next = null;
       }
       queue.making = false;
+      release();
       setDraft(null);
     })();
   };
