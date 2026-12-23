@@ -89,7 +89,7 @@ describe('Settings > Tools > Clipboard history > keeping it over a restart', () 
     h.stop();
   });
 
-  it('says that the list is in memory only, and not that it is sealed on the disk, when it could not be kept there', async () => {
+  it('says that saving failed, not that the list is sealed on the disk or only in memory, when it could not be kept there (c-adv 034159 F1)', async () => {
     const { h } = await mount({
       view: makeView((view) => {
         view.tools.clipboardHistory = true;
@@ -107,14 +107,12 @@ describe('Settings > Tools > Clipboard history > keeping it over a restart', () 
       },
     });
     expect(
-      await screen.findByText('2 items kept in memory on this PC, not on its disk yet.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/sealed on its disk/)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Beekeeper could not keep the list on your disk, so it is in memory only for now.',
+      await screen.findByText(
+        '2 items kept in memory on this PC. Saving them failed, and a file on its disk may hold copies.',
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText(/may still hold earlier copies/)).toBeInTheDocument();
+    expect(screen.queryByText(/sealed on its disk|memory only|not on its disk/)).toBeNull();
     h.stop();
   });
 
@@ -154,7 +152,7 @@ describe('Settings > Tools > Clipboard history > keeping it over a restart', () 
       },
     });
     expect(await screen.findByText('2 items kept in memory on this PC.')).toBeInTheDocument();
-    expect(screen.queryByText(/could not keep the list on your disk/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not save the list on your disk/)).not.toBeInTheDocument();
     h.stop();
   });
 
@@ -302,7 +300,7 @@ describe('Settings > Tools > Clipboard history', () => {
         'clipboard:clear': () => ({ cleared: 0, diskCleared: true }),
       },
     });
-    await screen.findByText(/could not keep the list on your disk/);
+    await screen.findByText(/could not save the list on your disk/);
     await user.click(screen.getByRole('button', { name: 'Clear now' }));
     await user.click(screen.getByRole('button', { name: 'Yes, forget all' }));
     expect(h.inputsOf('clipboard:clear')).toEqual([{ confirm: true }]);

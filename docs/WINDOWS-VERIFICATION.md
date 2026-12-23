@@ -3317,8 +3317,8 @@ below that need no person (they leave a line of the check on the clipboard).
     (copy the folder back in while Beekeeper is closed) and start it: the files are removed at the start.
 14. A file that cannot be used. With Beekeeper closed, change one character of `clipboard.bin` in a hex editor and start it with both switches on: the history is empty, and the files are removed. Put the folder of a
     first Windows user in the place of a second user's (see the check of `tests/windows/tools2/clipboardFiles.windows.test.ts`) and start Beekeeper there: the second user sees an empty history, and the files are removed.
-    Make `%APPDATA%\Beekeeper\clipboard` unwritable for your account (Properties > Security > Deny Write) and copy something: the page says "Beekeeper could not keep the list on your disk, so it is in memory only for
-    now.", and the list in the bar still has the copy. Remove the deny entry and copy again: the notice goes and the files are made.
+    Make `%APPDATA%\Beekeeper\clipboard` unwritable for your account (Properties > Security > Deny Write) and copy something: the page says "Beekeeper could not save the list on your disk, and a file there may still hold
+    earlier copies.", and the list in the bar still has the copy. Remove the deny entry and copy again: the notice goes and the files are made.
 15. A program that holds the file. With the files in place, open `clipboard.bin` in a program that keeps it open and shut to others (a backup or an antivirus scan does so for a moment; the check of
     `clipboardFiles.windows.test.ts` makes one) and press **Clear now**: the page says "Beekeeper could not remove everything that it kept. Press "Clear now" to try again." and, when the program lets go, **Clear now**
     removes the files. A copy that is made while the program holds the file is written about a second later or, when it holds it for longer, not at all (the notice of step 14 says so), and nothing hangs.
