@@ -1857,6 +1857,7 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - A screenshot is taken only when a request asks for one, of the screen under the pointer, with Beekeeper's own windows
   left out, and saved as a new file in Pictures/Beekeeper (never over another); nothing is sent anywhere. The card's
   buttons open or show only files of that folder, and read-only mode, Esc or "stop" keep a picture from being written.
+  None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into
   Pictures/Beekeeper (an edit never over the picture as taken), and move those files to the bin.
 - Esc, "stop" or a newer request ends what is under way: nothing more is opened, closed or changed for it, and a

@@ -265,8 +265,13 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
 
 /// "New capture": a screenshot of the screen under the pointer, saved and previewed.
 fn take(app: &AppHandle) -> Result<(), String> {
-    if app.state::<Shell>().read_only() {
+    let shell = app.state::<Shell>();
+    if shell.read_only() {
         return Err("Read-only mode is on".to_string());
+    }
+    // As for the command: covering sensitive programs is not ported yet.
+    if shell.settings()["guardian"]["coverInCaptures"] == true {
+        return Err("Sensitive programs cannot be covered yet".to_string());
     }
     let platform = app.state::<SystemPlatform>();
     let picture = platform.capture_screen().map_err(|error| error.message)?;

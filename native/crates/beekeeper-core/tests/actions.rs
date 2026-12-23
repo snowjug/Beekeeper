@@ -188,6 +188,7 @@ fn ask(
         zone_name: "UTC",
         read_only: &move || read_only,
         local_only: false,
+        cover_captures: false,
         platform: fake,
         new_id: &|| "1".to_string(),
         general: &general,
@@ -438,6 +439,15 @@ fn a_screenshot_is_saved_unless_the_request_is_stopped_or_read_only_mode_comes_o
     let answer = send(&fake, &kept, "take a screenshot", &json!({}));
     assert_eq!(answer["cards"], json!([]));
     assert_eq!(*fake.log.borrow(), ["capture"]);
+}
+
+#[test]
+fn no_screenshot_is_taken_while_sensitive_programs_are_to_be_covered() {
+    let fake = Fake::default();
+    let covered = json!({ "guardian": { "coverInCaptures": true } });
+    let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
+    assert_eq!(result["cards"][0]["title"], "No screenshot was taken");
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 }
 
 #[test]
