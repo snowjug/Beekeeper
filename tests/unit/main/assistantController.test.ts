@@ -67,14 +67,26 @@ describe('AssistantController', () => {
     expect(visibility).toEqual([true]);
   });
 
-  it('knows the screen that the bar is on while it is up, for the glow that goes with it', () => {
+  it('knows the screen that the bar is on while it is up, and says so when it is put there or moved', () => {
     const { controller, win } = setup();
+    const placed = vi.fn();
+    controller.onPlaced(placed);
     expect(controller.display()).toBeNull();
     controller.show({ listen: true, source: 'wake' });
     expect(controller.display()).toBe(display);
     expect(getDisplayMatching).toHaveBeenLastCalledWith(win.getBounds());
+    expect(placed).toHaveBeenLastCalledWith(display);
+    // Shown again (a timer rings), moved by the user, and put back after the screens changed: the glow follows each.
+    placed.mockClear();
+    controller.show({ listen: false, source: 'api' });
+    win.emit('move');
+    controller.reposition();
+    expect(placed).toHaveBeenCalledTimes(3);
     controller.hide('api');
+    placed.mockClear();
+    win.emit('move');
     expect(controller.display()).toBeNull();
+    expect(placed).not.toHaveBeenCalled();
   });
 
   it('hides in two steps: the renderer animates out, the window hides on acknowledgement', () => {

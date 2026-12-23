@@ -34,6 +34,7 @@ fn requests_are_read_as_the_app_reads_them() {
         .ok()
         .map(|list| list.split(',').map(str::to_string).collect());
     let mut checked = 0;
+    let mut covered = HashSet::new();
     let mut wrong = Vec::new();
     for case in file["cases"].as_array().unwrap() {
         let text = case[0].as_str().unwrap();
@@ -60,7 +61,10 @@ fn requests_are_read_as_the_app_reads_them() {
             }
             checked += 1;
             let expected = match app_id {
-                Some(id) if ported.contains(id) => app.clone(),
+                Some(id) if ported.contains(id) => {
+                    covered.insert(id);
+                    app.clone()
+                }
                 _ => Value::Null,
             };
             if !same(&ours, &expected) {
@@ -72,6 +76,12 @@ fn requests_are_read_as_the_app_reads_them() {
         }
     }
     assert!(checked > 0);
+    // Every ported command is read by some case: a matcher that reads nothing would pass the rest.
+    let missing: Vec<&&str> = ported.iter().filter(|id| !covered.contains(*id)).collect();
+    assert!(
+        only.is_some() || missing.is_empty(),
+        "no case for {missing:?}"
+    );
     let shown = wrong
         .iter()
         .take(40)
@@ -152,6 +162,31 @@ fn a_follow_up_answers_the_question_that_was_asked() {
         read("yes", "notes", json!({ "awaiting": "notes-clear" }), 0),
         json!(["notes", { "action": "clear", "confirmed": true }])
     );
+}
+
+/// A button of "which one did you mean" is that choice, whatever its words: a long key, or one another command reads.
+#[test]
+fn an_offered_app_is_picked_by_its_button() {
+    let now = 1_781_519_400_000;
+    let turns = [Turn {
+        command_id: Some("open-app".to_string()),
+        context: json!({ "chooseFrom": { "query": "idl", "keys": ["idle python 3 12 64 bit", "settings"] } }),
+        at: now - 1000,
+        ..Turn::default()
+    }];
+    let context = Context {
+        now,
+        zone: &Utc,
+        heard: false,
+        turns: &turns,
+    };
+    for key in ["idle python 3 12 64 bit", "settings"] {
+        let intent = commands::parse(&format!("open {key}"), &context).unwrap();
+        assert_eq!(
+            (intent.id, &intent.slots["pick"]),
+            ("open-app", &json!(key))
+        );
+    }
 }
 
 /// "6.15" after "at" is a time, as "6:15" is; on its own it may be any number.

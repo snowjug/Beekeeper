@@ -71,7 +71,9 @@ pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 /// Opens a document. One that is missing is first copied from `earlier` (the Electron app's), when that one reads; one
-/// that is not what it should be is put aside as `<name>.corrupt-<now>`, and the app starts fresh.
+/// that is not what it should be is put aside as `<name>.corrupt-<now>`, and the app starts fresh. While it cannot be
+/// put aside, or the earlier one is there and cannot be read or copied, it counts as unreadable, so that nothing is
+/// written over or in place of it.
 pub fn open<T: Default>(
     path: &Path,
     earlier: Option<&Path>,
@@ -81,11 +83,17 @@ pub fn open<T: Default>(
 ) -> T {
     if read(path) == Document::Missing
         && let Some(earlier) = earlier
-        && let Document::Text(text) = read(earlier)
-        && load(&text).is_ok()
-        && let Err(error) = write(path, &text)
     {
-        eprintln!("The Electron app's file could not be copied: {error}");
+        match read(earlier) {
+            Document::Unreadable => return unreadable(),
+            Document::Text(text) if load(&text).is_ok() => {
+                if let Err(error) = write(path, &text) {
+                    eprintln!("The Electron app's file could not be copied: {error}");
+                    return unreadable();
+                }
+            }
+            _ => {}
+        }
     }
     match read(path) {
         Document::Missing => T::default(),
@@ -94,10 +102,13 @@ pub fn open<T: Default>(
             eprintln!("A file of Beekeeper could not be read and is put aside: {why}");
             let mut aside = path.as_os_str().to_owned();
             aside.push(format!(".corrupt-{now}"));
-            if let Err(error) = fs::rename(path, aside) {
-                eprintln!("It could not be put aside: {error}");
+            match fs::rename(path, aside) {
+                Ok(()) => T::default(),
+                Err(error) => {
+                    eprintln!("It could not be put aside: {error}");
+                    unreadable()
+                }
             }
-            T::default()
         }),
     }
 }

@@ -4,6 +4,7 @@
  * stays visible, dimmed.
  */
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -38,6 +39,8 @@ function snap(box: Rect, size: Size, near: number): Rect {
 }
 
 interface Drag {
+  /** The pointer that took hold of the edge: another one (a second finger) is left alone. */
+  pointerId: number;
   handle: CropHandle;
   start: Point;
   origin: Rect;
@@ -169,13 +172,19 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
   /** The box that the keys ask for, until it is made. */
   const keyed = useRef<{ next: Rect | null; making: boolean }>({ next: null, making: false });
 
-  // The preview may go while an edge is held (Edit by the keyboard): the cut is not made, so what waits for it is dropped.
-  useEffect(() => {
-    const held = drag;
-    return () => {
-      if (held.current) held.current.release(uncut(held.current));
-    };
+  /** Gives up a drag that is going on: what was not cut yet is not, so what waits for it is dropped. */
+  const abandon = useCallback((): void => {
+    const current = drag.current;
+    drag.current = null;
+    if (!current) return;
+    current.release(uncut(current));
+    setDraft(null);
   }, []);
+  // The edges may go while one is held (Edit, or sensitive areas looked over, by the keyboard).
+  useEffect(() => {
+    if (!resizable) abandon();
+  }, [resizable, abandon]);
+  useEffect(() => abandon, [abandon]);
 
   const full = fullCrop(size);
   const shown = crop ?? full;
@@ -198,18 +207,20 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0 || applying) return;
+    if (event.button !== 0 || applying || drag.current) return;
     const point = toImage(event);
     const handle = handleAt(point);
     if (!handle) return;
     // Nothing leaves while an edge is held: what is being cut off would go with it.
     const release = controller.holdExports();
-    drag.current = { handle, start: point, origin: shown, box: null, release };
+    const { pointerId } = event;
+    drag.current = { pointerId, handle, start: point, origin: shown, box: null, release };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const current = drag.current;
+    if (current && event.pointerId !== current.pointerId) return;
     const point = toImage(event);
     if (!current) {
       setHover(handleAt(point));
@@ -221,10 +232,10 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
     setDraft(current.box);
   };
 
-  const finish = (commit: boolean): void => {
+  const finish = (event: ReactPointerEvent, commit: boolean): void => {
     const current = drag.current;
+    if (!current || event.pointerId !== current.pointerId) return;
     drag.current = null;
-    if (!current) return;
     const { box, release } = current;
     // The box stays where it was let go while the picture is made.
     if (box && commit) void controller.resize(box).finally(() => setDraft(null));
@@ -281,9 +292,9 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
                 }}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
-                onPointerUp={() => finish(true)}
-                onPointerCancel={() => finish(false)}
-                onLostPointerCapture={() => finish(false)}
+                onPointerUp={(event) => finish(event, true)}
+                onPointerCancel={(event) => finish(event, false)}
+                onLostPointerCapture={(event) => finish(event, false)}
               />
               <EdgeSliders box={box} size={size} scale={scale} onMove={moveEdge} />
             </div>

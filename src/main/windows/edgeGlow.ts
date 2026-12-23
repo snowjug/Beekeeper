@@ -4,6 +4,18 @@ import type { WindowManager } from './manager';
 
 const FADE_MS = 360;
 
+/** The same screen, with the same place and size (a change of scale or resolution is another place). */
+function samePlace(one: Display | null, other: Display): boolean {
+  const [a, b] = [one?.bounds, other.bounds];
+  return (
+    one?.id === other.id &&
+    a?.x === b.x &&
+    a?.y === b.y &&
+    a?.width === b.width &&
+    a?.height === b.height
+  );
+}
+
 /**
  * Full-display, transparent, click-through window with the animated border glow shown while the
  * assistant is listening (spec 5). It never takes focus or mouse input.
@@ -87,6 +99,13 @@ export class EdgeGlowController {
     if (this.pictures > 0 || !this.suspended) return;
     this.suspended = false;
     if (this.active && this.display) this.show(this.display);
+  }
+
+  /** The bar was put on `display` or moved there: a glow that is on goes with it, after the pictures being taken, if any. */
+  follow(display: Display): void {
+    if (!this.active || samePlace(this.display, display)) return;
+    if (this.suspended) this.display = display;
+    else this.show(display);
   }
 
   isActive(): boolean {

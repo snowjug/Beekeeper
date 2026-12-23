@@ -2858,6 +2858,8 @@ describe('a request for the Queen', () => {
       ['I told him it was fine', true, 'status'],
       ['who wrote hamlet', true, 'answer'],
       ['um who wrote hamlet', true, 'answer'],
+      ['um I would like to know why the sky is blue', true, 'answer'],
+      ['just I want to know the capital of France', true, 'answer'],
       ['I need help understanding recursion', true, 'answer'],
       ['I would like you to explain gravity', true, 'answer'],
       ['Hey Bee Keeper, why is the sky blue', true, 'answer'],

@@ -238,8 +238,11 @@ export function movement(previous: Frame, next: Frame, expected?: number): Movem
   // Its rows taken for page would be added again and again.
   const far = between(pair, height, top.far, bottom.far, expected);
   if (!far || far.offset === 0) return near;
-  // Where the middle stood still, only a page that clearly moved past the band is taken to have, not an animation.
-  const clear = far.share <= CLEAR_SHARE && far.matched >= Math.max(16, height * 0.1);
+  // Where the middle stood still, only a page that clearly moved past the band is taken to have, not an animation. A
+  // tall band leaves a small strip, of which a step leaves little to match.
+  const strip = height - top.far - bottom.far;
+  const clear =
+    far.share <= CLEAR_SHARE && far.matched >= Math.max(16, Math.min(height * 0.1, strip * 0.25));
   return near?.offset === 0 && !clear ? near : far;
 }
 
@@ -379,20 +382,29 @@ function edgeBands(previous: Frame, next: Frame, moved: Movement): Bands {
   return { left: left.count, right: right.count, bars: [...left.bar, ...right.bar] };
 }
 
-/** The runs of rows [from, to) of column `x` between `top` and `end` that differ from the column's usual brightness. */
-function marks(frame: Frame, x: number, top: number, end: number): Array<[number, number]> {
-  const values = new Uint8Array(end - top);
+/** The brightness that most rows of column `x` between `top` and `end` have, and the share of the rows that have it. */
+function usualShade(
+  frame: Frame,
+  x: number,
+  top: number,
+  end: number,
+): { shade: number; share: number } {
   const counts = new Uint16Array(256);
-  let usual = 0;
+  let shade = 0;
   for (let y = top; y < end; y += 1) {
     const value = luminance(frame.data, (y * frame.width + x) * 4);
-    values[y - top] = value;
     counts[value]! += 1;
-    if (counts[value]! > counts[usual]!) usual = value;
+    if (counts[value]! > counts[shade]!) shade = value;
   }
+  return { shade, share: counts[shade]! / Math.max(1, end - top) };
+}
+
+/** The runs of rows [from, to) of column `x` between `top` and `end` that differ from the column's usual brightness. */
+function marks(frame: Frame, x: number, top: number, end: number): Array<[number, number]> {
+  const { shade } = usualShade(frame, x, top, end);
   const runs: Array<[number, number]> = [];
   for (let y = top; y < end; y += 1) {
-    if (Math.abs(values[y - top]! - usual) <= 12) continue;
+    if (Math.abs(luminance(frame.data, (y * frame.width + x) * 4) - shade) <= 12) continue;
     const last = runs.at(-1);
     if (last && last[1] === y) last[1] = y + 1;
     else runs.push([y, y + 1]);
@@ -429,9 +441,14 @@ function thumbReach(
   let reach = 0;
   /** Columns side by side that show it: a thumb is wider than a stroke of writing. */
   let wide = 0;
+  // Two frames cannot tell a thumb from marks of the page that are spaced like one: a thumb runs on a track of its own
+  // shade beside the page's background. Where the page beside has none (a picture), the marks are kept.
+  const beside = usualShade(next, Math.max(0, width - SCROLL_BAR - 8), top, end);
+  if (beside.share < 0.5) return 0;
   const only = (runs: Array<[number, number]>, others: Array<[number, number]>) =>
     runs.filter(([from, to]) => !others.some(([a, b]) => a === from && b === to));
   const goesDown = (x: number): boolean => {
+    if (Math.abs(usualShade(next, x, top, end).shade - beside.shade) < 2) return false;
     const was = marks(previous, x, top, end);
     const is = marks(next, x, top, end);
     const [before, ...gone] = only(was, is);
@@ -440,8 +457,9 @@ function thumbReach(
     const [from, to] = after;
     if (from <= before[0] || to - from < MIN_THUMB) return false;
     const length = Math.max(to - from, before[1] - before[0]);
-    // A thumb goes down by the share of the page that the window shows; half as much again and a few rows are allowed.
-    if ((from - before[0]) * (end - top) > offset * length * 1.5 + 4 * (end - top)) return false;
+    // A thumb goes down by the share of the page that the window shows, or by less when it is held at its smallest; a
+    // tenth more and a few rows are allowed.
+    if ((from - before[0]) * (end - top) > offset * length * 1.1 + 4 * (end - top)) return false;
     // At an end of the rows looked at, only part of it shows.
     const whole = before[0] > top && to < end;
     if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) return false;

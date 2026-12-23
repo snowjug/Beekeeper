@@ -14,7 +14,7 @@ export type NoticeKind = (typeof NOTICE_KINDS)[number];
 export const NOTICE_WORDS: Readonly<Record<NoticeKind, { title: string; body: string }>> = {
   disk: {
     title: 'The drive of Windows is almost full',
-    body: 'Free some room (Windows Settings > System > Storage), or ask Beekeeper why your PC is slow.',
+    body: 'Free space in Settings > System > Storage, or ask Beekeeper.',
   },
   memory: {
     title: 'Your PC’s memory is almost full',

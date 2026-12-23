@@ -23,8 +23,10 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
 use beekeeper_core::apps::InstalledApp;
+use beekeeper_core::processes::RunningProcess;
 
 pub use clipboard::copy_text;
+pub use process::stopping;
 #[cfg(windows)]
 pub use windows::{borderless, packaged_apps};
 
@@ -121,10 +123,22 @@ impl Platform for SystemPlatform {
         os::lock()
     }
 
+    fn open_windows(&self) -> Result<Vec<RunningProcess>, SystemError> {
+        os::open_windows(self)
+    }
+
+    fn close_windows(&self, programs: &[RunningProcess]) -> Result<Vec<u32>, SystemError> {
+        os::close_windows(self, programs)
+    }
+
+    fn end_process(&self, program: &RunningProcess) -> Result<(), SystemError> {
+        os::end_process(program)
+    }
+
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         let mut list = self.apps.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(known) = list.as_mut() else {
-            let first = read_apps(&self.data_dir);
+            let first = process::unstoppable(|| read_apps(&self.data_dir));
             let apps = first.apps.clone();
             *list = Some(first);
             return Ok(apps);

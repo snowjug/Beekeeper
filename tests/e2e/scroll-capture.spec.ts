@@ -3,6 +3,7 @@
  * The long pictures go to ci-out/shots/ to be looked at; what they read (OCR) holds every numbered row once, in order.
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -90,7 +91,7 @@ function openNotepad(file: string, how: '/max' | '/min'): ChildProcess {
 }
 
 /** The processes of Notepad that show a window whose title matches `title`, by their numbers. */
-async function notepads(title = '*'): Promise<string[]> {
+async function notepads(title: string): Promise<string[]> {
   const script = `${processes('notepad', title)} | ForEach-Object { $_.Id }`;
   const { stdout } = await run('powershell.exe', ['-NoProfile', '-Command', script]);
   return stdout.split(/\s+/).filter(Boolean);
@@ -282,9 +283,12 @@ test.describe('Capture Studio: scroll capture', () => {
   test('takes the whole of a text file in Notepad', async () => {
     const work = mkdtempSync(join(tmpdir(), 'beekeeper-scroll-'));
     const rows = 150;
-    const file = join(work, 'beekeeper-scroll-notes.txt');
+    // A name that no file of the user's has, so that the window that is waited for is the test's.
+    const notes = `beekeeper-scroll-notes-${randomBytes(4).toString('hex')}`;
+    const file = join(work, `${notes}.txt`);
     writeFileSync(file, Array.from({ length: rows }, (_, at) => row(at + 1, rows)).join('\r\n'));
-    const other = join(work, 'beekeeper-other-notes.txt');
+    // Notes of the user, open already, under a name that looks like the test's.
+    const other = join(work, 'beekeeper-work-notes.txt');
     writeFileSync(other, 'Notes of the user, open already.');
     // Writing that OCR reads well (the classic Notepad takes its font from here).
     const putFontBack = await notepadFontSize(180);
@@ -299,10 +303,8 @@ test.describe('Capture Studio: scroll capture', () => {
           },
         },
       });
-      // A Notepad of the user's, open already: the test must leave one open.
       let bystander: ChildProcess | undefined;
       let editor: ChildProcess | undefined;
-      const already = new Set(await notepads());
       try {
         const { app } = launched;
         await pageFor(app, 'assistant');
@@ -310,26 +312,23 @@ test.describe('Capture Studio: scroll capture', () => {
         mkdirSync(join(work, 'shots'), { recursive: true });
         await withPicturesOfFailure(app, join(work, 'shots'), 'notepad', async () => {
           bystander = openNotepad(other, '/min');
-          await windowShown('notepad', 'beekeeper-other-notes');
+          await windowShown('notepad', 'beekeeper-work-notes');
           // The process that shows the user's notes: it must outlive the test's cleanup.
-          const [theirs] = await notepads('*beekeeper-other-notes*');
+          const [theirs] = await notepads('*beekeeper-work-notes*');
           editor = openNotepad(file, '/max');
-          await windowShown('notepad', 'beekeeper-scroll-notes');
+          await windowShown('notepad', notes);
           const png = await scrollCapture(app, join(work, 'shots'), 'notepad');
           const { numbers } = await rowsRead(app, png);
           expectEveryRow(numbers, rows);
           await kill(editor);
           editor = undefined;
-          expect(await notepads()).toContain(theirs);
+          expect(await notepads('*beekeeper-work-notes*')).toContain(theirs);
         });
       } finally {
+        // Only what the test's command lines started: a Notepad of the user's with tabs, where the test's file opened in
+        // one of them (the Notepad of the store), is left as it is.
         if (editor) await kill(editor);
         if (bystander) await kill(bystander);
-        // The Notepad of the store starts outside the test's command lines: the one that shows a file of the test's is
-        // ended, unless it ran before the test.
-        for (const id of await notepads('*beekeeper-*-notes*')) {
-          if (!already.has(id)) await run('taskkill', ['/PID', id, '/F']).catch(() => undefined);
-        }
         await launched.close();
       }
     } finally {

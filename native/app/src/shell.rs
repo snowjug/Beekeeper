@@ -2,11 +2,14 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
-use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds, pick_screen};
+use beekeeper_core::bar::{
+    Bar, HIDE_FALLBACK_MS, HideReason, Rect, accent_hex, assistant_bounds, pick_screen, theme,
+};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
 use beekeeper_core::{commands, ipc, settings};
@@ -17,7 +20,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Theme, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -41,6 +44,8 @@ pub struct Shell {
     bar: Mutex<Bar>,
     settings: Mutex<Value>,
     pages: Mutex<HashMap<String, Page>>,
+    /// Goes up at each change of the look, so that a page never paints an older one over it.
+    looks: AtomicU64,
 }
 
 /// A lock that a panic elsewhere cannot make unusable.
@@ -84,6 +89,7 @@ impl Shell {
             bar: Mutex::new(Bar::default()),
             settings: Mutex::new(read_settings()),
             pages: Mutex::new(HashMap::new()),
+            looks: AtomicU64::new(1),
         }
     }
 
@@ -299,17 +305,43 @@ pub fn finish_hide(app: &AppHandle) {
 }
 
 pub fn toggle(app: &AppHandle) {
-    let visible = lock(&app.state::<Shell>().bar).visible();
-    if visible {
+    if visible(app) {
         hide(app, HideReason::Hotkey);
     } else {
         show(app, "hotkey");
     }
 }
 
+/// Whether the bar is up.
+pub fn visible(app: &AppHandle) -> bool {
+    lock(&app.state::<Shell>().bar).visible()
+}
+
+/// What the bar is painted with (`Appearance`).
+pub fn appearance(app: &AppHandle) -> Value {
+    let shell = app.state::<Shell>();
+    let general = shell.settings()["general"].clone();
+    let chosen = |name: &str| general[name].as_str().unwrap_or_default();
+    let dark = assistant(app).is_some_and(|window| matches!(window.theme(), Ok(Theme::Dark)));
+    json!({
+        "theme": theme(chosen("theme"), dark),
+        "accent": accent_hex(chosen("accent"), chosen("accentCustom")),
+        "seq": shell.looks.load(Ordering::Relaxed),
+    })
+}
+
+/// The pages paint the look of now.
+fn repaint(app: &AppHandle) {
+    app.state::<Shell>().looks.fetch_add(1, Ordering::Relaxed);
+    send(app, ASSISTANT, "theme:changed", appearance(app));
+}
+
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() != ASSISTANT {
         return;
+    }
+    if matches!(event, WindowEvent::ThemeChanged(_)) {
+        repaint(window.app_handle());
     }
     if matches!(event, WindowEvent::Focused(false)) {
         let app = window.app_handle();
@@ -391,6 +423,12 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
         register_shortcut(app);
     }
     app.state::<Wake>().apply(app, &settings);
+    let look = |settings: &Value| {
+        ["theme", "accent", "accentCustom"].map(|name| settings["general"][name].clone())
+    };
+    if look(&old) != look(&settings) {
+        repaint(app);
+    }
     let view = settings::view_for(ASSISTANT, &settings, |_| false);
     send(app, ASSISTANT, "settings:changed", view);
 }

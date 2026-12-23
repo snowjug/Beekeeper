@@ -1093,6 +1093,8 @@ export function bootstrap(mainDir: string): AppContext {
   assistant.onVisibility((visible) => {
     if (!visible) live.end('hidden');
   });
+  // The listening glow is on the screen that the bar is on, wherever the bar is put or moved.
+  assistant.onPlaced((display) => edgeGlow.follow(display));
   windows.onGone((role) => {
     if (role === 'assistant') live.end('hidden');
     // A page that is gone cannot say that it closed the microphone or that the glow is to go (GU-02). The wake word's page holds only its own.

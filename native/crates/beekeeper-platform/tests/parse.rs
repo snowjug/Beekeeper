@@ -23,6 +23,33 @@ fn volume_tools() {
 }
 
 #[test]
+fn the_windows_of_a_linux_desktop() {
+    let out = "0x02000003  0 1234   vm New Tab - Google Chrome\n\
+               0x0280000a -1 1500   vm Desktop panel\n\
+               0x03000001  1 0      vm no program\n\
+               0x03200002  1 77     vm   main.rs  — Code\n";
+    let window = |id: &str, pid, title: &str, sticky| parse::WmWindow {
+        id: id.to_string(),
+        pid,
+        title: title.to_string(),
+        sticky,
+    };
+    assert_eq!(
+        parse::wmctrl(out),
+        [
+            window("0x02000003", 1234, "New Tab - Google Chrome", false),
+            // On every workspace: its window type says whether it is a panel.
+            window("0x0280000a", 1500, "Desktop panel", true),
+            window("0x03200002", 77, "main.rs  — Code", false),
+        ]
+    );
+    let type_of = |kind| format!("_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_{kind}");
+    assert!(parse::is_dock_or_desktop(&type_of("DOCK")));
+    assert!(parse::is_dock_or_desktop(&type_of("DESKTOP")));
+    assert!(!parse::is_dock_or_desktop(&type_of("NORMAL")));
+}
+
+#[test]
 fn mac_battery() {
     let draining = parse::pmset(
         "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4587619)\t87%; discharging; 4:12 remaining present: true\n",

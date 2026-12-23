@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, FetchError, Outcome, Platform, Run, SystemError, Volume, WeatherCache, answer,
+    Battery, FetchError, Outcome, Platform, Run, Stops, SystemError, Volume, WeatherCache, answer,
 };
 use beekeeper_core::commands::{Context, Intent, normalize::normalize};
 use chrono::Utc;
@@ -114,6 +114,8 @@ fn ask(web: &Web, cache: &Mutex<WeatherCache>, slots: Value) -> Outcome {
         weather: cache,
         timers: &Mutex::default(),
         notes: &Mutex::default(),
+        confirms: &Mutex::default(),
+        ticket: &Stops::default().request(),
     };
     answer("weather", Some(&intent), &run)
 }

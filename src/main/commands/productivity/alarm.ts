@@ -192,7 +192,7 @@ export const alarmCommand = defineCommand<AlarmSlots>({
     if ('action' in slots) {
       return slots.action === 'list'
         ? listResult(ctx, ALARM_NOUN)
-        : cancelResult(ctx, ALARM_NOUN, slots.target);
+        : cancelResult(ctx, ALARM_NOUN, slots.target, slots.ask);
     }
     if ('problem' in slots) {
       return {

@@ -55,6 +55,28 @@ fn is_mark(mark: &str) -> bool {
     word.is_some_and(|word| lists.words.iter().any(|known| known == word))
 }
 
+/// The scopes that the pages give their lines; a scope is written only if it is one of these (any other text is the
+/// page's, which may hold anything).
+const SCOPES: [&str; 8] = [
+    "circle",
+    "error",
+    "onboarding",
+    "pin",
+    "react",
+    "settings",
+    "studio",
+    "unhandledrejection",
+];
+
+/// What the log calls a page's line: its scope's part before ':' when it is listed, else "page".
+pub fn log_scope(scope: &str) -> &'static str {
+    let head = scope.split(':').next().unwrap_or_default();
+    SCOPES
+        .into_iter()
+        .find(|&known| known == head)
+        .unwrap_or("page")
+}
+
 /// The line that the log keeps of a failure that a page sent, or None when the text is not one.
 pub fn failure_from_window(text: &str) -> Option<String> {
     let mut parts = text.split(" | ");

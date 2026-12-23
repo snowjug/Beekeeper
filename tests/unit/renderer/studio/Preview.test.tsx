@@ -180,6 +180,50 @@ describe('the edges of the preview', () => {
     expect(studio.inputsOf('studio:copy')).toEqual([]);
   });
 
+  it('give up a drag whose edges go as sensitive areas are looked over', async () => {
+    const looking = gate();
+    const studio = await renderStudio({
+      handlers: {
+        'studio:assist': () =>
+          looking.promise.then(() => ({ ok: true, task: 'sensitive' as const, regions: [] })),
+      },
+    });
+    const k = scale();
+    await act(async () => {
+      const at = { pointerId: 1, button: 0, clientY: 540 * k };
+      fireEvent.pointerDown(surface(), { ...at, clientX: 1920 * k });
+      fireEvent.pointerMove(surface(), { ...at, clientX: 960 * k });
+      await Promise.resolve();
+    });
+    const copying = studio.controller.copy();
+    screen.getByRole('button', { name: 'Photo assist' }).focus();
+    await studio.user.keyboard('{Enter}{ArrowDown}{Enter}');
+    expect(screen.queryByTestId('resize-surface')).not.toBeInTheDocument();
+    await act(() => copying);
+    expect(studio.inputsOf('studio:copy')).toEqual([]);
+    // What only reads the picture still goes on, with what is shown.
+    await waitFor(() => expect(studio.inputsOf('studio:assist')).toHaveLength(1));
+    await act(async () => {
+      looking.open();
+      await looking.promise;
+    });
+  });
+
+  it('take no second finger while one holds an edge', async () => {
+    const studio = await renderStudio();
+    const k = scale();
+    await act(async () => {
+      const at = { button: 0, clientX: 1920 * k, clientY: 540 * k };
+      fireEvent.pointerDown(surface(), { ...at, pointerId: 1 });
+      fireEvent.pointerDown(surface(), { ...at, pointerId: 2 });
+      fireEvent.pointerUp(surface(), { ...at, pointerId: 2 });
+      fireEvent.pointerUp(surface(), { ...at, pointerId: 1 });
+      await Promise.resolve();
+    });
+    await studio.controller.copy();
+    expect(studio.inputsOf('studio:copy')).toEqual([{ sessionId: 'session-1' }]);
+  });
+
   it('cut again for a key pressed while the last cut is being made', async () => {
     const studio = await renderStudio();
     const made = gate();
