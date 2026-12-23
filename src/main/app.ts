@@ -439,6 +439,7 @@ export function bootstrap(mainDir: string): AppContext {
     png: Buffer;
     width: number;
     height: number;
+    display: number;
   }> => {
     const barHidden = assistant.suspend();
     const glowHidden = edgeGlow.suspend();
@@ -448,7 +449,12 @@ export function bootstrap(mainDir: string): AppContext {
       const display =
         screen.getAllDisplays().find((each) => each.id === displayId) ?? displayUnderCursor();
       const capture = await takePicture(display);
-      return { png: capture.image.toPNG(), width: capture.width, height: capture.height };
+      return {
+        png: capture.image.toPNG(),
+        width: capture.width,
+        height: capture.height,
+        display: display.id,
+      };
     } finally {
       edgeGlow.resume();
       assistant.resume();

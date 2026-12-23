@@ -762,6 +762,22 @@ describe('scroll capture', () => {
     expect(under).toHaveBeenCalledWith(DISPLAY);
   });
 
+  it('finds the window of a saved screenshot on the display that it was taken of', async () => {
+    const under = vi.fn<ScrollCapture['under']>(() => Promise.resolve(under7));
+    const { controller, platform, fs } = setup(studioSettings(), { under, run: vi.fn() });
+    // The pointer is back on the first display by the time the file is read.
+    const second = { ...DISPLAY, id: 2 };
+    platform.displayList = [DISPLAY, second];
+    fs.files.set('c:\\shots\\taken.png', SHOT);
+    await controller.openFile({
+      path: 'C:\\shots\\taken.png',
+      width: 1920,
+      height: 1080,
+      display: 2,
+    });
+    expect(under).toHaveBeenCalledWith(second);
+  });
+
   it('is offered for a picture of the screen, not for one from memory', async () => {
     const { controller, windows } = setup(studioSettings(), scrolls(vi.fn()));
     await open(controller);
