@@ -107,6 +107,7 @@ fn ask(web: &Web, cache: &Mutex<WeatherCache>, slots: Value) -> Outcome {
         context: &context,
         zone_name: "UTC",
         read_only: true,
+        local_only: false,
         platform: web,
         new_id: &|| "1".to_string(),
         general: &general,

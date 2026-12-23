@@ -14,7 +14,8 @@ use std::sync::Mutex;
 
 use serde_json::{Map, Value, json};
 
-use crate::commands::{Context, Intent};
+use crate::commands::{self, Context, Intent, Zone};
+use crate::text::js_trim;
 
 /// The app's `CommandResult`, as far as the bar reads it.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -58,6 +59,8 @@ pub struct Run<'a> {
     pub zone_name: &'a str,
     /// Guardian's read-only mode.
     pub read_only: bool,
+    /// "Keep questions on this PC": no words go to a search engine unless a search is asked for.
+    pub local_only: bool,
     pub platform: &'a dyn Platform,
     pub new_id: &'a dyn Fn() -> String,
     /// The general settings: units and the place of the weather.
@@ -131,6 +134,47 @@ impl Run<'_> {
             ..Outcome::default()
         }
     }
+}
+
+/// The machine that answers: the clock, the PC's zone, the platform and what is kept between requests.
+pub struct Machine<'a> {
+    pub now: i64,
+    pub zone: &'a dyn Zone,
+    /// e.g. "Asia/Kolkata".
+    pub zone_name: &'a str,
+    pub platform: &'a dyn Platform,
+    pub new_id: &'a dyn Fn() -> String,
+    pub weather: &'a Mutex<WeatherCache>,
+}
+
+/// `assistant:submit`: the bar's request, answered as the settings of the moment say.
+pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Value, String> {
+    let text = input["text"].as_str().map(js_trim).unwrap_or_default();
+    let source = input["source"].as_str().unwrap_or_default();
+    if text.is_empty()
+        || text.encode_utf16().count() > 2000
+        || !["text", "voice", "chip", "circle"].contains(&source)
+    {
+        return Err("Invalid input for assistant:submit".to_string());
+    }
+    let context = Context {
+        now: machine.now,
+        zone: machine.zone,
+        heard: source == "voice",
+        turns: &[],
+    };
+    let intent = commands::parse(text, &context);
+    let run = Run {
+        context: &context,
+        zone_name: machine.zone_name,
+        read_only: settings["guardian"]["readOnly"] == true,
+        local_only: settings["ai"]["localOnly"] == true,
+        platform: machine.platform,
+        new_id: machine.new_id,
+        general: &settings["general"],
+        weather: machine.weather,
+    };
+    Ok(answer(text, intent.as_ref(), &run).into_submit_result(&(machine.new_id)()))
 }
 
 /// Whether read-only mode refuses a command (`readOnlyRefusal` with the app's `kindOfCommand` table and the risks of the

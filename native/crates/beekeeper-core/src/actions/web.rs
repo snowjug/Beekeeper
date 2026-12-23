@@ -150,6 +150,27 @@ pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
     if text.is_empty() || this_pc::keeps_words(&normalize(query).text) {
         return refusal(text, run);
     }
+    // The words would leave for a search engine, if only by a click: not in read-only mode, and never while questions stay
+    // on this PC, since the user asked for an answer and not for a search.
+    if run.read_only {
+        return run.read_only_answer();
+    }
+    if run.local_only {
+        return Outcome {
+            cards: vec![run.status(
+                "warning",
+                "lock",
+                "Keep questions on this PC is on",
+                Some(
+                    "No model on this PC can answer that, and I will not search the web with your words. Set up a model on this PC in Settings > AI, or turn \"Keep questions on this PC\" off.",
+                ),
+            )],
+            speech: Some(
+                "No model on this PC can answer that, so I did not search the web.".into(),
+            ),
+            ..Outcome::default()
+        };
+    }
     let url = format!("https://www.bing.com/search?q={}", encode_component(text));
     if run.context.heard {
         let card = run.card(
@@ -165,9 +186,6 @@ pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
             cards: vec![card],
             ..Outcome::default()
         };
-    }
-    if run.read_only {
-        return run.read_only_answer();
     }
     if !run.platform.open_url(&url) {
         return run.browser_failure();
