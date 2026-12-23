@@ -319,8 +319,8 @@ recorded and what looks like a password, a key or a card number is not read. The
 Pasting what you copied into another app (Settings > Tools > Paste into other apps, off until you turn it on) works when you ask in the bar ("paste what I copied into Notepad"): you are shown the window and the
 beginning of the text and asked first, and Beekeeper presses Ctrl+V in that window. Nothing is kept by it, and nothing is sent to a model or anywhere else; the program that you paste into gets the text, as when you
 paste yourself. The log of Guardian says which program and how many characters, never the text. "Copy the selected text from Chrome into Notepad" also presses Ctrl+C in the app that you name (or in the window that
-you were in when you opened the bar), so the selection goes onto your clipboard before you are asked; that is said on the card. If a private session ends before that program has answered, the history does not
-keep what it copies when it does (it keeps nothing that program copies until ten minutes after the request).
+you were in when you opened the bar), so the selection goes onto your clipboard before you are asked; that is said on the card. When that was in a private session (a busy program may answer late), the history
+keeps nothing that program copies until ten minutes after the request.
 
 Arranging windows (Settings > Tools > Arrange my windows, off until you turn it on) moves, sizes and minimizes windows when you ask in the bar, and puts them back when you say so. While the switch is on,
 each time the bar comes up Beekeeper notes which window was in front, so that "this window" means it: that is kept in memory for ten minutes. What it did is kept in memory too (the last 10 arrangements, for half
