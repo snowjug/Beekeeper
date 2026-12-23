@@ -131,6 +131,12 @@ export class AssistantController {
     return this.visible;
   }
 
+  /** The screen that the bar is on while it is up, for what goes with it (the listening glow). */
+  display(): Display | null {
+    const win = this.deps.windows.get('assistant');
+    return this.visible && win ? screen.getDisplayMatching(win.getBounds()) : null;
+  }
+
   isPinned(): boolean {
     return this.pinned;
   }
