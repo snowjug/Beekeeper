@@ -40,6 +40,7 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   'Your own language models (optional)': 'Your own language models (optional)',
   'Summaries of documents (optional)': 'Summaries of documents (optional)',
   'Tasks with several steps (optional)': 'Tasks with several steps (optional)',
+  'Working a workflow out (optional)': 'Working a workflow out (optional)',
   'Reading web pages for a task (optional)': 'Reading web pages for a task (optional)',
   'Plug-ins for tasks (optional)': 'Plug-ins for tasks (optional)',
   'Documents on a file server': 'Documents on a file server',
@@ -83,6 +84,19 @@ describe('the list of what can use the internet, in Settings > Privacy', () => {
     expect(text).toContain('the address that you typed for that model');
     expect(text).toContain('A model on this PC keeps them here');
     expect(text).toContain('"Keep questions on this PC" keeps them away from a model in the cloud');
+  });
+
+  it('says that Work it out sends a workflow, with what its steps were given, to the models of a task, and that Run sends nothing to a model (c-docs 010204 F1)', () => {
+    const group = shown();
+    const item = within(group).getByText('Working a workflow out (optional)').closest('li');
+    expect(item).not.toBeNull();
+    const text = item?.textContent ?? '';
+    expect(text).toContain('Work it out…');
+    expect(text).toContain('what it is for');
+    expect(text).toContain('the text of a note');
+    expect(text).toContain('With a model in the cloud this leaves this PC');
+    expect(text).toContain('"Keep questions on this PC" keeps it here');
+    expect(text).toContain('Run sends nothing to a model');
   });
 
   it('says that a task that reads a web page asks first with the whole address, sends nothing but the request, and gives the words of the page to the model that plans it', () => {
