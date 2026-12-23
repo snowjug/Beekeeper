@@ -862,6 +862,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **One setting that cannot be read no longer opens what you had closed.** A section of the settings file with an unreadable value is still given its defaults, but the microphone switch, secret hiding, blacking out in captures, read-only mode, "Suggest only", access set to Deny, the programs that are never touched or only after you are asked, and "no history" stay as you set them.
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.
 - **A file of OneDrive that could not be looked at for a moment is not taken for a new one** when it can be again, and no workflow is offered for it; a new one that cannot be looked at yet is looked at again until it can be; a junction that cannot be looked at is not counted as a file either.
 - **Triggers are not watched while the file that keeps an emergency stop's hold cannot be read,** nor when the hold is read only while Beekeeper starts; and they are armed even when the file of the workflows was held only for the very first look at the start.
