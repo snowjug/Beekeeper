@@ -1,9 +1,11 @@
 //! What requests come to: the app's cards and words, with a platform that only notes what it is asked.
 
 use std::cell::RefCell;
+use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, Outcome, Platform, Run, SystemError, Volume, answer,
+    Battery, ErrorKind, Machine, Outcome, Platform, Run, SystemError, Volume, WeatherCache, answer,
+    submit,
 };
 use beekeeper_core::commands::{Context, Intent, normalize::normalize};
 use chrono::Utc;
@@ -91,12 +93,17 @@ fn ask(
         slots,
         input: normalize(text),
     });
+    let general = json!({ "units": "metric", "weatherLocation": { "mode": "auto", "city": "" } });
+    let weather = Mutex::new(WeatherCache::default());
     let run = Run {
         context: &context,
         zone_name: "UTC",
         read_only,
+        local_only: false,
         platform: fake,
         new_id: &|| "1".to_string(),
+        general: &general,
+        weather: &weather,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -207,6 +214,41 @@ fn read_only_refuses_changes_and_answers_questions() {
         true,
     );
     assert_eq!(read.cards[0]["title"], "Volume 40%");
+}
+
+/// What `assistant:submit` does with the bar's input and the settings of the moment.
+fn send(fake: &Fake, text: &str, settings: &Value) -> Value {
+    let weather = Mutex::new(WeatherCache::default());
+    let machine = Machine {
+        now: NOW,
+        zone: &Utc,
+        zone_name: "UTC",
+        platform: fake,
+        new_id: &|| "1".to_string(),
+        weather: &weather,
+    };
+    submit(
+        &json!({ "text": text, "source": "text" }),
+        settings,
+        &machine,
+    )
+    .unwrap()
+}
+
+#[test]
+fn keep_questions_on_this_pc_searches_nothing_that_was_not_asked_for() {
+    let fake = Fake::default();
+    let settings = json!({ "ai": { "localOnly": true } });
+    let result = send(
+        &fake,
+        "explain the meaning of this confidential project codename",
+        &settings,
+    );
+    assert_eq!(
+        result["cards"][0]["title"],
+        "Keep questions on this PC is on"
+    );
+    assert!(fake.log.borrow().is_empty());
 }
 
 #[test]

@@ -3,6 +3,10 @@ use std::time::Duration;
 
 use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
 use serde_json::Value;
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DwmSetWindowAttribute,
+};
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -12,6 +16,29 @@ use crate::process::run;
 use crate::{SystemPlatform, powershell};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Windows 11 rounds a see-through window's corners and draws the accent colour around it, which shows as a box around
+/// the bar (the Electron app turns both off too). Older Windows has neither and refuses the calls. `window` is its HWND.
+pub fn borderless(window: isize) {
+    let window = window as *mut core::ffi::c_void;
+    let corners = DWMWCP_DONOTROUND;
+    let border = DWMWA_COLOR_NONE;
+    // SAFETY: each value is read as the four bytes that the attribute takes; a handle that is no window is refused.
+    unsafe {
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&raw const corners).cast(),
+            4,
+        );
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_BORDER_COLOR as u32,
+            (&raw const border).cast(),
+            4,
+        );
+    }
+}
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()

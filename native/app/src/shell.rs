@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use beekeeper_core::actions::WeatherCache;
 use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds, pick_screen};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
@@ -137,7 +138,7 @@ fn assistant(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         app,
         ASSISTANT,
         WebviewUrl::App("assistant/index.html".into()),
@@ -157,7 +158,11 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
     .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
     .on_new_window(|_, _| NewWindowResponse::Deny)
-    .build()
+    .build()?;
+    // Else Windows 11 draws a box around the see-through window.
+    #[cfg(windows)]
+    beekeeper_platform::borderless(window.hwnd()?.0 as isize);
+    Ok(window)
 }
 
 /// Puts the window on the screen that the pointer is on, or nearest to it.
@@ -354,6 +359,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     app.manage(SystemPlatform::new(data));
+    app.manage(Mutex::new(WeatherCache::default()));
     create_assistant(app)?;
     register_shortcut(app);
     create_tray(app)?;

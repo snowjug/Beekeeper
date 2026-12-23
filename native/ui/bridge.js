@@ -12,7 +12,6 @@
   const keeps = new Map(events);
   const BACKLOG_LIMIT = 32;
   const listeners = new Map();
-  const backlog = new Map();
   const subscribed = new Set();
   const tauri = window.__TAURI__;
   const current = tauri.webviewWindow.getCurrentWebviewWindow();
@@ -27,16 +26,25 @@
     }
   };
 
-  // Events that come before the page listens are kept for it, as the preload does; the app sends none before this says it is ready.
+  // Events that come before the page listens are kept for it in the order that they came, across the channels: a show, a
+  // hide and a show must not be heard as two shows and a hide. The app sends none before this says it is ready.
+  let early = [];
+  const flush = () => {
+    const waiting = early;
+    early = [];
+    for (const event of waiting) {
+      if ((listeners.get(event.channel)?.size ?? 0) > 0) deliver(event.channel, event.payload);
+      else early.push(event);
+    }
+  };
   Promise.all(
     events.map(([channel]) =>
       current.listen(channel, ({ payload }) => {
         if ((listeners.get(channel)?.size ?? 0) > 0) return deliver(channel, payload);
         if (subscribed.has(channel) || !keeps.get(channel)) return undefined;
-        const queue = backlog.get(channel) ?? [];
-        queue.push(payload);
-        if (queue.length > BACKLOG_LIMIT) queue.shift();
-        backlog.set(channel, queue);
+        early.push({ channel, payload });
+        const kept = early.filter((event) => event.channel === channel);
+        if (kept.length > BACKLOG_LIMIT) early.splice(early.indexOf(kept[0]), 1);
         return undefined;
       }),
     ),
@@ -57,11 +65,8 @@
         set.add(listener);
         listeners.set(channel, set);
         subscribed.add(channel);
-        const queued = backlog.get(channel);
-        if (queued) {
-          backlog.delete(channel);
-          queueMicrotask(() => queued.forEach((payload) => deliver(channel, payload)));
-        }
+        // After the page has subscribed to all that it listens to at once.
+        if (early.length > 0) queueMicrotask(flush);
         return () => set.delete(listener);
       },
     }),

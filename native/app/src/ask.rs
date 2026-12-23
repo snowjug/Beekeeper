@@ -1,11 +1,10 @@
 //! Requests and the buttons of cards: they can take a while, so they run off the main thread.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use beekeeper_core::actions::{self, Platform, Run};
-use beekeeper_core::commands::{self, Context};
+use beekeeper_core::actions::{self, Machine, Platform, WeatherCache};
 use beekeeper_core::security::safe_url;
-use beekeeper_core::text::js_trim;
 use beekeeper_platform::{SystemPlatform, copy_text};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
@@ -20,31 +19,18 @@ fn new_id() -> String {
 }
 
 fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
-    let text = input["text"].as_str().map(js_trim).unwrap_or_default();
-    let source = input["source"].as_str().unwrap_or_default();
-    if text.is_empty()
-        || text.encode_utf16().count() > 2000
-        || !["text", "voice", "chip", "circle"].contains(&source)
-    {
-        return Err("Invalid input for assistant:submit".to_string());
-    }
-    let context = Context {
-        now: Utc::now().timestamp_millis(),
-        zone: &Local,
-        heard: source == "voice",
-        turns: &[],
-    };
-    let intent = commands::parse(text, &context);
     let zone_name = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
     let platform = app.state::<SystemPlatform>();
-    let run = Run {
-        context: &context,
+    let weather = app.state::<Mutex<WeatherCache>>();
+    let machine = Machine {
+        now: Utc::now().timestamp_millis(),
+        zone: &Local,
         zone_name: &zone_name,
-        read_only: app.state::<Shell>().settings()["guardian"]["readOnly"] == true,
         platform: platform.inner(),
         new_id: &new_id,
+        weather: weather.inner(),
     };
-    Ok(actions::answer(text, intent.as_ref(), &run).into_submit_result(&new_id()))
+    actions::submit(input, &app.state::<Shell>().settings(), &machine)
 }
 
 /// Opens an address that the app would open.
