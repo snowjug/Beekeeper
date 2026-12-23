@@ -9,6 +9,7 @@ import type { ApprovedRun } from '@main/hive/workflows/approvals';
 import type { ConfirmPage } from '@main/workflows/confirmation';
 import type { ConfirmPort } from '@main/workflows/confirmer';
 import { createWorkflows } from '@main/workflows/compose';
+import { WorkflowWriteError } from '@main/workflows/ports';
 import { FOLDER_SETTLE_MS, WINDOW_LOOK_MS } from '@main/workflows/triggerWatch';
 import { RECORDING_LIMITS } from '@shared/hive/workflowRecording';
 import type { Notice } from '@main/notifier';
@@ -110,6 +111,7 @@ function make(
   const refusals: string[] = [];
   const clock = { now: NOW, timers: [] as Array<{ run: () => void; ms: number }> };
   const model = fakeModel();
+  const logger = createFakeLogger();
   let ids = 0;
   let tokens = 0;
   const workflows = createWorkflows({
@@ -166,7 +168,7 @@ function make(
     newId: () => `wf-${String((ids += 1)).padStart(6, '0')}`,
     newToken: () => `token-${(tokens += 1)}-${'x'.repeat(40)}`,
     now: () => clock.now,
-    logger: createFakeLogger(),
+    logger,
     files,
     sha256,
   });
@@ -197,6 +199,7 @@ function make(
   };
   return {
     workflows,
+    logger,
     mode,
     files,
     views,
@@ -383,6 +386,21 @@ describe('the channels, over the real store and window', () => {
     expect(w.views.length).toBeGreaterThan(told);
     expect(w.views.at(-1)?.history).toMatchObject({ total: 0, runs: [] });
     expect(w.workflows.store.get(saved.id)).not.toBeNull();
+  });
+
+  it('say in the log when a run could not be put in the history, by a word of a closed list', async () => {
+    const w = make();
+    attached(w);
+    w.files.plan('workflow-history.json', {
+      fail: new WorkflowWriteError('io', 'held at C:\\Users\\someone'),
+    });
+    w.workflows.forQueen.recording?.()?.(inputOf(1));
+    await flush();
+    expect(w.files.text('workflow-history.json')).toBeNull();
+    expect(w.logger.warn).toHaveBeenCalledWith(
+      'A run of a workflow could not be put in the history',
+      { outcome: 'failed' },
+    );
   });
 
   it('refuse to delete a history that is not the one that the page saw, with no window, and leave it as it is', async () => {
