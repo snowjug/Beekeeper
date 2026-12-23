@@ -222,11 +222,11 @@ const MY_PLACE = new RegExp(
   String.raw`(?:^|\s)(?:on|in|through|across|from)\s+${OWN_THINGS}(?=[\s,;.?!]|$)`,
 );
 /**
- * A question of how it is done, up to its verb: "how do I save", "how did I keep", "the best way to go through". Only the words of keeping or of looking through that it holds are part of
- * it: "here is how to help: what do my documents say …" asks nothing of how of what the documents say.
+ * A question of how it is done, up to its verb: "how do I save", "how can I start going through", "the best way to go through". Only the words of keeping or of looking through that it holds
+ * are part of it: "here is how to help: what do my documents say …" asks nothing of how of what the documents say.
  */
 const HOW_IT_IS_DONE =
-  /\b(?:how\s+(?:to|do|did|can|could|should|would|does|have)\s+(?:(?:i|you|we|one)\s+)?(?:\w+ly\s+)?|(?:best\s+)?ways?\s+(?:to|of)\s+)(?:go(?:ing)?\s+through|write|written|note|noted|save|saved|put|keep|kept|type|typed|record|recorded|mention|mentioned|say|said)\b/g;
+  /\b(?:how\s+(?:to|do|did|can|could|should|would|does|have)\s+(?:(?:i|you|we|one)\s+)?|(?:best\s+)?ways?\s+(?:to|of)\s+)(?:(?:start|begin|be|keep|continue|go\s+about|best|even|actually|really|just|ever|\w+ly)\s+){0,3}(?:go(?:ing)?\s+through|write|written|note|noted|save|saved|put|keep|kept|type|typed|record|recorded|mention|mentioned|say|said)\b/g;
 
 /**
  * A question about what is in the user's own things, or a look through them by other words, in one sentence: "what did I write in my notes about …", "in my notes what did I write …",
@@ -269,11 +269,15 @@ const ASKS_HELP = new RegExp(
   String.raw`^(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|do|can|should|would|does|did)\b|^why\b|\b(?:best\s+)?way\s+to\b|^(?:what\s+)?(?:can|could|should)\s+i\b|^(?:can|could)\s+you\s+(?:help|recommend|suggest|give\s+me\s+(?:some\s+)?(?:tips|advice|ideas))\b|^is\s+(?:it|there\s+a\s+way)\b|^(?:any\s+)?(?:tips|advice)\b|\b(?:anything|something)\s+${EVALUATED}|\b(?:can'?t|cannot|won'?t|doesn'?t|isn'?t|aren'?t|error|crash(?:es|ed|ing)?|not\s+(?:working|syncing|opening|showing|loading)|stopped\s+working)\b`,
 );
 
-/** A sentence that names a place of the user's own and asks for no help: what it asks about is theirs ("the plan in my documents", "what is the price in my documents"). */
+/** Where another question or request may begin: punctuation, or an "or" or "but" before one ("how do I open it or what is in …"; "by name or date" goes on). */
+const NEXT_CLAUSE =
+  /[.?!;:]+(?=\s|$)|\s+(?:or|but)\s+(?=(?:what|which|who|when|where|did|do|does|is|are|can|the|a|an|my|show|tell|give|list|find|read|summari[sz]e|explain|open|send|e-?mail)\b)/;
+
+/** A clause that names a place of the user's own and asks for no help: what it asks about is theirs ("the plan in my documents", "what is the price in my documents"). */
 function namesMyPlace(plain: string): boolean {
   return plain
-    .split(/[.?!;]+(?=\s|$)/)
-    .some((sentence) => MY_PLACE.test(sentence) && !ASKS_HELP.test(sentence.trim()));
+    .split(NEXT_CLAUSE)
+    .some((clause) => MY_PLACE.test(clause) && !ASKS_HELP.test(clause.trim()));
 }
 
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */

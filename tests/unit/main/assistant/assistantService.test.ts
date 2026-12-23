@@ -1760,13 +1760,19 @@ describe('a request for the Queen', () => {
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
 
-  // c-cor 235313 F1 and F2: other nouns, the past tense, and the place before what was done with it.
+  // c-cor 235313 F1 and F2: other nouns, the past tense, and the place before what was done with it. c-sec 005255: a pause or an abbreviation before the place, and a
+  // how-question that another question or request follows.
   it.each([
     'what did my documents say about the acquisition',
     "what's in my downloads",
     'what does my clipboard contain about the invoice',
     'where in my documents did I save the acquisition plan',
     'in my notes what did I write about the acquisition',
+    'did I save the acquisition terms? in my notes',
+    'did I save the acquisition terms in the U.S. in my notes',
+    "how do I open the report or what's in my documents about the acquisition",
+    "how do I open the report: what's in my documents about the acquisition",
+    'how do I open the report or the acquisition plan in my documents',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1787,6 +1793,10 @@ describe('a request for the Queen', () => {
     'why is my documents folder so big',
     'my photos are not syncing from my pictures folder',
     'what should I put on my desktop',
+    // c-wire 010159 F1: helper words between "how" and the verb.
+    'how can I start going through my documents?',
+    'how should I be going through my documents?',
+    'how do I sort files by name or date in my documents',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
