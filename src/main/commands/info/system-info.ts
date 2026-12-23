@@ -135,7 +135,7 @@ function failure(ctx: RunContext): CommandResult {
     tone: 'error',
     icon: 'cpu',
     title: "I couldn't read the system information",
-    detail: 'Windows did not answer. Please try again.',
+    detail: 'Windows did not answer.',
   });
   return {
     cards: [card],
@@ -157,7 +157,7 @@ function describe(data: SystemInfoData, focus: Focus): string {
     case 'uptime':
       return `Your PC has been on for ${describeDuration(data.uptimeSeconds)}.`;
     case 'overview':
-      return `${data.os}. CPU at ${percent(cpu.usagePercent)} percent, memory ${percent(memory.usagePercent)} percent used, ${formatBytes(disk.freeBytes)} free on drive ${disk.drive}. Up for ${describeDuration(data.uptimeSeconds)}.`;
+      return `CPU ${percent(cpu.usagePercent)} percent, memory ${percent(memory.usagePercent)} percent, ${formatBytes(disk.freeBytes)} free on drive ${disk.drive}.`;
   }
 }
 

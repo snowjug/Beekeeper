@@ -1,0 +1,103 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ElectronApplication, Page } from '@playwright/test';
+import { expect, launchApp, pageFor, projectRoot, test } from './fixtures';
+
+// Every settings page and every first-run screen, photographed into ci-out/shots/ for a person to look at, with the
+// text on them kept short: the owner tried Beekeeper and found a wall of English.
+
+const shots = join(projectRoot, 'ci-out', 'shots');
+/** One line of help, about as wide as a settings row; names and paths shown as data are not paragraphs. */
+const LONGEST_LINE = 90;
+
+async function openSettings(app: ElectronApplication): Promise<Page> {
+  await app.evaluate(() => {
+    const hooks = (
+      globalThis as unknown as {
+        __beekeeper: { ctx: { openers: { openSettings: (section?: string) => void } } };
+      }
+    ).__beekeeper;
+    hooks.ctx.openers.openSettings('general');
+  });
+  return pageFor(app, 'settings');
+}
+
+/** The paragraphs that are visible, as one string each. A path or another value shown as data is not one. */
+async function paragraphs(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('p, li')]
+      .filter((element) => (element as HTMLElement).checkVisibility())
+      .filter(
+        (element) => !element.querySelector('p, li, button, input, select, [data-selectable]'),
+      )
+      .map((element) => (element as HTMLElement).innerText.replace(/\s+/g, ' ').trim()),
+  );
+}
+
+// The tester keeps 40 pictures of a run, of every spec: on Windows only the screens that he meets first are saved.
+const saved = (name: string): boolean =>
+  process.platform !== 'win32' ||
+  name.startsWith('first-run-') ||
+  name === 'settings-general' ||
+  name === 'settings-voice';
+
+async function capture(page: Page, name: string): Promise<string[]> {
+  // Animated entrances finish, then the text is read and the picture taken.
+  await page.waitForTimeout(1500);
+  if (saved(name)) await page.screenshot({ path: join(shots, `${name}.png`) });
+  const long = (await paragraphs(page)).filter((text) => text.length > LONGEST_LINE);
+  writeFileSync(join(shots, `${name}.long.json`), JSON.stringify(long, null, 1));
+  return long;
+}
+
+test('the settings pages are short and photographed', async () => {
+  test.setTimeout(240_000);
+  mkdirSync(shots, { recursive: true });
+  const launched = await launchApp();
+  try {
+    const page = await openSettings(launched.app);
+    await page.setViewportSize({ width: 1000, height: 2200 });
+    const long: Record<string, string[]> = {};
+    const tabs = await page.getByRole('tab').allInnerTexts();
+    expect(tabs.length).toBeGreaterThan(10);
+    for (const tab of tabs) {
+      await page.getByRole('tab', { name: tab, exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      const found = await capture(page, `settings-${tab.toLowerCase().replace(/[^a-z]+/g, '-')}`);
+      if (found.length > 0) long[tab] = found;
+    }
+    expect(long).toEqual({});
+  } finally {
+    await launched.close();
+  }
+});
+
+test('the first-run screens are short and photographed', async () => {
+  test.setTimeout(180_000);
+  mkdirSync(shots, { recursive: true });
+  const launched = await launchApp({ settings: { onboarding: { completed: false } } });
+  try {
+    const page = await pageFor(launched.app, 'onboarding');
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toBeVisible();
+    const long: Record<string, string[]> = {};
+    const step = async (name: string, button?: string): Promise<void> => {
+      const found = await capture(page, `first-run-${name}`);
+      if (found.length > 0) long[name] = found;
+      if (button === undefined) return;
+      const before = await heading.innerText();
+      // The wizard ignores a repeated activation for 450 ms.
+      await page.waitForTimeout(500);
+      await page.getByRole('button', { name: button }).click();
+      await expect(heading).not.toHaveText(before);
+    };
+    await step('1-welcome', 'Get started');
+    await step('2-language', 'Skip for now');
+    await step('3-microphone', 'Skip for now');
+    await step('4-hotkeys', 'Continue');
+    await step('5-done');
+    expect(long).toEqual({});
+  } finally {
+    await launched.close();
+  }
+});

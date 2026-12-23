@@ -107,7 +107,7 @@ describe('AssistantService with Hindi', () => {
   it('asks for confirmation in Hindi without changing what the confirmation does', async () => {
     const { service } = setup();
     const result = await service.submit('कंप्यूटर बंद करो', 'voice');
-    expect(result.speech).toBe('क्या आपका पीसी बंद कर दूँ? कृपया पुष्टि कीजिए।');
+    expect(result.speech).toBe('क्या आपका पीसी बंद कर दूँ?');
     expect(result.cards[0]).toMatchObject({
       kind: 'confirm',
       id: 'confirm-card',

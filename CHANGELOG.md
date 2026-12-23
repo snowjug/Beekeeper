@@ -9,7 +9,8 @@ All notable changes to Beekeeper are documented here. The format follows
 ### Added
 
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
-  you press Esc, move the mouse or press a key. The edges of the preview can now be dragged: cut it narrower, or widen and heighten it again up to the whole screen that was taken. Scroll capture is unit-tested and has
+  you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
+  heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has
   an end-to-end check with Edge and Notepad on a Windows runner of GitHub; see SC-01 and SC-02 in `docs/WINDOWS-VERIFICATION.md`.
 - **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
   notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each of the first five action items, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
@@ -876,6 +877,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A blur no longer shows what it hides.** Cutting a picture through a blurred or pixelated part, or blurring at the edge of a screenshot, could leave the text readable.
+- **The wake word no longer opens the bar by itself on words that only sound like it.** "Hey bookkeeper", "they be keeping it" and speech in other languages woke it; now the first word must be heard clearly and the sound is read a second time against words like it. In a test on recorded and made voices, wake-ups on near words fell from 21% to 7% and on 6 hours of read English from one in six hours to none, while the true phrase still woke it 97% of the time. It is not perfect: "a beekeeper" or "hey big keeper" can still wake it.
+- **What is said aloud never searches the web or starts anything on a guess.** A spoken request runs a command only when it is that command; a near miss shows what was heard with a **Search** button. Noise that is written down as words (`[Music]`, `[gunshot]`) is dropped without a word, and a wake that heard nothing closes the bar quietly.
+- **"Close this window", "switch to Chrome", "go to Notepad", "pause", "next song" and "stop the music" work.** They went to the web or the AI. Closing asks the program as its close button does, and it may ask to save; read-only mode refuses it. Not tried on real Windows.
 - **"Open downloads", "open documents", "open this PC" and "open recycle bin" open the folder** instead of saying that it cannot be found, and closing one of them by name never closes every folder window with it.
 - **"Close the current window" no longer closes whatever window has "current" in its title.**
 - **A shortcut that another app already has is said in a notice** that opens Settings > Hotkeys, instead of its keys doing nothing.

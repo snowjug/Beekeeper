@@ -67,7 +67,7 @@ describe('the last answer, after the clipboard history was shown', () => {
     const shown = await service.submit('show my clipboard history', 'text');
     expect(JSON.stringify(shown.cards)).toContain(SECRET_WORDS);
     // What is said aloud is the count, in words that are ours.
-    expect(shown.speech).toBe('There is one item in your clipboard history. It is on the screen.');
+    expect(shown.speech).toBe('One clipboard item is on the screen.');
 
     expect(service.getLastAnswerText()).toBeNull();
     expect(JSON.stringify(service.getTurns())).not.toContain('quarterly');

@@ -241,38 +241,42 @@ test.describe('Capture Studio: scroll capture', () => {
     writeFileSync(other, 'Notes of the user, open already.');
     // Writing that OCR reads well (the classic Notepad takes its font from here).
     const putFontBack = await notepadFontSize(180);
-    const launched = await launchApp({
-      settings: {
-        capture: {
-          saveFolder: join(work, 'shots'),
-          autoSave: true,
-          autoCopy: false,
-          shutterSound: false,
-        },
-      },
-    });
-    // A Notepad of the user's, open already: the test must leave it open.
-    let bystander: ChildProcess | undefined;
-    let editor: ChildProcess | undefined;
     try {
-      const { app } = launched;
-      await pageFor(app, 'assistant');
-      test.skip(!(await screenCanBeCaptured(app)), 'This session cannot capture the screen');
-      mkdirSync(join(work, 'shots'), { recursive: true });
-      bystander = openNotepad(other, '/min');
-      await windowShown('notepad', 'beekeeper-other-notes');
-      editor = openNotepad(file, '/max');
-      await windowShown('notepad', 'beekeeper-scroll-notes');
-      const png = await scrollCapture(app, join(work, 'shots'), 'notepad');
-      const { numbers } = await rowsRead(app, png);
-      expectEveryRow(numbers, rows);
-      await kill(editor);
-      editor = undefined;
-      expect(await windowsOf('notepad', 'beekeeper-other-notes')).toBeGreaterThan(0);
+      const launched = await launchApp({
+        settings: {
+          capture: {
+            saveFolder: join(work, 'shots'),
+            autoSave: true,
+            autoCopy: false,
+            shutterSound: false,
+          },
+        },
+      });
+      // A Notepad of the user's, open already: the test must leave it open.
+      let bystander: ChildProcess | undefined;
+      let editor: ChildProcess | undefined;
+      try {
+        const { app } = launched;
+        await pageFor(app, 'assistant');
+        test.skip(!(await screenCanBeCaptured(app)), 'This session cannot capture the screen');
+        mkdirSync(join(work, 'shots'), { recursive: true });
+        bystander = openNotepad(other, '/min');
+        await windowShown('notepad', 'beekeeper-other-notes');
+        editor = openNotepad(file, '/max');
+        await windowShown('notepad', 'beekeeper-scroll-notes');
+        const png = await scrollCapture(app, join(work, 'shots'), 'notepad');
+        const { numbers } = await rowsRead(app, png);
+        expectEveryRow(numbers, rows);
+        await kill(editor);
+        editor = undefined;
+        expect(await windowsOf('notepad', 'beekeeper-other-notes')).toBeGreaterThan(0);
+      } finally {
+        if (editor) await kill(editor);
+        if (bystander) await kill(bystander);
+        await launched.close();
+      }
     } finally {
-      if (editor) await kill(editor);
-      if (bystander) await kill(bystander);
-      await launched.close();
+      // The user's font again, also when the application did not start or did not close.
       await putFontBack();
       rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
     }

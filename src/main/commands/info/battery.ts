@@ -86,7 +86,7 @@ function failure(ctx: RunContext): CommandResult {
     tone: 'error',
     icon: 'battery',
     title: "I couldn't read the battery status",
-    detail: 'Windows did not answer. Please try again.',
+    detail: 'Windows did not answer.',
   });
   return { cards: [card], speech: "Sorry, I couldn't read the battery status.", failed: true };
 }
@@ -129,7 +129,7 @@ export const batteryCommand = defineCommand<BatterySlots>({
       card.copyText = "This PC doesn't have a battery";
       return {
         cards: [card],
-        speech: "This PC doesn't have a battery. It's running on AC power.",
+        speech: 'This PC has no battery.',
       };
     }
 
@@ -138,9 +138,8 @@ export const batteryCommand = defineCommand<BatterySlots>({
 
     let speech: string;
     if (slots.focus === 'charging') {
-      if (charging) speech = `Yes, your battery is charging. It's at ${percent} percent.`;
-      else if (onAc)
-        speech = `No, it's plugged in but not charging. The battery is at ${percent} percent.`;
+      if (charging) speech = `Yes, it's charging, at ${percent} percent.`;
+      else if (onAc) speech = `No, it's plugged in but not charging, at ${percent} percent.`;
       else speech = `No, your PC is running on battery power at ${percent} percent.`;
     } else {
       const status = charging ? ' and charging' : onAc ? ' and plugged in' : '';

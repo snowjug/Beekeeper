@@ -50,8 +50,8 @@ export interface WindowsPolicy {
 }
 
 export interface WindowArrangerDeps {
-  /** The windows that can be seen: the same probe as the screen tools use. And, where it can tell, the windows that exist and are not on the screen, so that one that was put away is not taken for a new one. */
-  probe: Pick<WindowProbe, 'visible' | 'notShown'>;
+  /** The windows that can be seen: the same probe as the screen tools use. And, where it can tell, the windows that exist and are not on the screen, so that one that was put away is not taken for a new one; and bringing one to the front. */
+  probe: Pick<WindowProbe, 'visible' | 'notShown'> & Partial<Pick<WindowProbe, 'activate'>>;
   placer: WindowPlacerPort;
   monitors: MonitorsPort;
   /** Asked again at every call, so that a switch takes effect at once. */
@@ -184,11 +184,21 @@ export interface WindowKeeper {
   end(): void;
 }
 
+export type ControlRefusal =
+  'read-only' | 'stopped' | 'cannot-look' | 'gone-window' | 'own-window' | 'no-window' | 'refused';
+
+/** What came of closing a window or bringing one to the front, told by the name of its program. */
+export type ControlOutcome = { ok: true; app: string } | { ok: false; reason: ControlRefusal };
+
 export interface WindowArranger {
   /** Why nothing can be arranged now, or null. */
   unavailable(): ArrangeRefusal | null;
   /** Notes the window in front: asked right before the bar is shown. Never throws. */
   noteForeground(): void;
+  /** Asks the window that was in front when the bar was opened to close, as its close button does. Like closing an app by name, it needs no switch of Settings; read-only mode keeps it. */
+  close(signal: AbortSignal): Promise<ControlOutcome>;
+  /** Brings the window of the program that a person named to the front, restoring it first when it is minimized. */
+  switchTo(name: string, signal: AbortSignal): Promise<ControlOutcome>;
   arrange(
     request: ArrangeRequest,
     signal: AbortSignal,
@@ -470,6 +480,73 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       (window) => monitorOf(window.bounds, monitors)?.id === home?.id,
     );
     return { windows: onHome.slice(0, MAX_WINDOWS), missing: [] };
+  }
+
+  async function closeThis(signal: AbortSignal): Promise<ControlOutcome> {
+    if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
+    const listed = await deps.probe.visible(signal);
+    if (signal.aborted) return { ok: false, reason: 'stopped' };
+    if (listed === null) return { ok: false, reason: 'cannot-look' };
+    const remembered =
+      noted !== null && deps.now() - noted.at <= NOTE_LIFETIME_MS ? noted.key : null;
+    // Nothing is noted while arranging is off (the window in front is not asked for then): "this window" is the one on top of those that are not always on top, as the bar itself is.
+    const found =
+      remembered === null
+        ? listed.find(
+            (window) =>
+              window.topmost !== true &&
+              window.clickThrough !== true &&
+              (window.own || arrangeable(window, deps.selfPid)),
+          )
+        : listed.find((window) => window.id === remembered.id && window.pid === remembered.pid);
+    // A window that was noted and is gone is not replaced by another one.
+    if (remembered !== null && (found === undefined || !deps.placer.isThere(remembered))) {
+      return { ok: false, reason: 'gone-window' };
+    }
+    if (found === undefined) return { ok: false, reason: 'no-window' };
+    if (found.own) return { ok: false, reason: 'own-window' };
+    if (!arrangeable(found, deps.selfPid)) return { ok: false, reason: 'no-window' };
+    // Read-only mode may have been switched on while the windows were looked at.
+    if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
+    return deps.placer.close(remembered ?? { id: found.id, pid: found.pid })
+      ? { ok: true, app: programName(found.app ?? 'it') }
+      : { ok: false, reason: 'refused' };
+  }
+
+  async function switchTo(name: string, signal: AbortSignal): Promise<ControlOutcome> {
+    const listed = await deps.probe.visible(signal);
+    if (signal.aborted) return { ok: false, reason: 'stopped' };
+    if (listed === null) return { ok: false, reason: 'cannot-look' };
+    const known = knownPrograms(name);
+    let found = findNamed(
+      name,
+      listed.filter((window) => arrangeable(window, deps.selfPid)),
+      false,
+      known,
+    );
+    if (found === undefined) {
+      // A window that was minimized is not on the screen: it is brought back first.
+      const away = (await deps.probe.notShown?.(signal)) ?? [];
+      const put = findNamed(
+        name,
+        away.filter((window) => !window.own && window.app !== null && window.title.trim() !== ''),
+        false,
+        known,
+      );
+      if (put !== undefined) {
+        const key = { id: put.id, pid: put.pid };
+        if ((await deps.placer.read(key))?.state === 'minimized') {
+          await deps.placer.place(key, { state: 'restore' }, signal);
+          found = put;
+        }
+      }
+    }
+    if (signal.aborted) return { ok: false, reason: 'stopped' };
+    if (found === undefined) return { ok: false, reason: 'no-window' };
+    const front = (await deps.probe.activate?.(found, signal)) ?? false;
+    return front
+      ? { ok: true, app: programName(found.app ?? name) }
+      : { ok: false, reason: 'refused' };
   }
 
   async function arrange(
@@ -920,6 +997,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       }
     },
 
+    close: (signal) => inTurn(() => closeThis(signal)),
+    switchTo: (name, signal) => inTurn(() => switchTo(name, signal)),
     arrange: (request, signal, options) => inTurn(() => arrange(request, signal, options)),
     keeper,
     onScreen,

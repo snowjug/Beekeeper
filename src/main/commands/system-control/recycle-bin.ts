@@ -51,11 +51,11 @@ export const recycleBinCommand = defineCommand<NoSlots>({
     const card = confirm.request({
       action: 'empty-recycle-bin',
       title: 'Empty the Recycle Bin?',
-      detail: "Everything in it is deleted for good. This can't be undone.",
+      detail: 'Everything in it is deleted for good.',
       confirmLabel: 'Empty Recycle Bin',
       danger: true,
       run: (signal) => system.emptyRecycleBin(signal),
     });
-    return { cards: [card], speech: "Empty the Recycle Bin? This can't be undone.", pin: true };
+    return { cards: [card], speech: 'Empty the Recycle Bin for good?', pin: true };
   },
 });

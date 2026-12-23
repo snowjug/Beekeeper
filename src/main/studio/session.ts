@@ -1,6 +1,7 @@
 import type { StudioSource } from '@shared/ipc/types';
 import type { Settings } from '@shared/settings';
 import type { DisplayInfo } from './platform';
+import type { ScrollTarget } from './scroll/service';
 
 /** The settings the Studio reads, read again for every capture. */
 export interface StudioSettings {
@@ -33,7 +34,7 @@ export interface SessionRecord {
   /** File of the edited version, created the first time the user saves or shares an edit. */
   editedPath: string | null;
   /** The window that a picture of the screen shows on top, which a scroll capture scrolls; null for none. */
-  scrollTarget: string | null;
+  scrollTarget: ScrollTarget | null;
   /** The session was sent to the page (before that, `studio:getSession` has nothing to return). */
   published: boolean;
 }

@@ -109,6 +109,8 @@ export function createStudioScrollCapture(deps: {
       leavesProtectedOut(release()) ? showMark(windows, display) : () => undefined,
     onEscape(onPress) {
       const registered = globalShortcut.register('Escape', onPress);
+      // Dictation may hold it: Esc is still seen among the keys that are looked at, which stops the capture too.
+      if (!registered) logger.info('The Esc shortcut is taken; Esc is seen as a key press');
       return () => {
         if (registered) globalShortcut.unregister('Escape');
       };

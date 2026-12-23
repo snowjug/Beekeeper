@@ -1,8 +1,15 @@
 /**
- * The picture in view mode, with handles on the edges of what is shown. Dragging them cuts the screen as it was taken anew:
- * narrower, or wider and taller again, as far as the frozen screen goes. What is cut off stays visible, dimmed.
+ * The picture in view mode, with handles on the edges of what is shown. Dragging them (or the arrow keys on an edge) cuts
+ * the screen as it was taken anew: narrower, or wider and taller again, as far as the frozen screen goes. What is cut off
+ * stays visible, dimmed.
  */
-import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import type { Point, Rect, Size } from '@shared/geometry';
 import { useController, useStudio } from './context';
 import { CROP_CURSORS, CropHandles, CropOverlay } from './CropOverlay';
@@ -12,10 +19,13 @@ import { FrameShell } from './FrameShell';
 import type { FittedSize } from './layout';
 import { RedactionLayer } from './Redaction';
 
-/** How near an edge (CSS pixels) a press takes hold of it. */
+/** How near an edge (CSS pixels) a press takes hold of it, from inside or outside. */
 const HANDLE_TOLERANCE_CSS = 14;
 /** How near the edge of the screen (CSS pixels) an edge of the box is taken to be on it. */
 const SNAP_CSS = 6;
+/** How far (pixels of the screen) an arrow key moves an edge, and with Shift. */
+const KEY_STEP = 10;
+const KEY_STEP_FAR = 100;
 
 /** The box with each edge that was let go close to the screen's edge on it: the whole screen can be had again. */
 function snap(box: Rect, size: Size, near: number): Rect {
@@ -32,6 +42,72 @@ interface Drag {
   origin: Rect;
   /** Where the box is now; kept here too, as a release can come before the page was drawn again. */
   box: Rect | null;
+}
+
+const EDGES = [
+  { handle: 'w', label: 'Left edge', horizontal: true },
+  { handle: 'e', label: 'Right edge', horizontal: true },
+  { handle: 'n', label: 'Top edge', horizontal: false },
+  { handle: 's', label: 'Bottom edge', horizontal: false },
+] as const;
+
+/** The arrow keys on an edge: by how much it moves, or null for another key. */
+function keyStep(event: ReactKeyboardEvent, horizontal: boolean): Point | null {
+  const [back, forth] = horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+  const step = (event.shiftKey ? KEY_STEP_FAR : KEY_STEP) * (event.key === back ? -1 : 1);
+  if (event.key !== back && event.key !== forth) return null;
+  return horizontal ? { x: step, y: 0 } : { x: 0, y: step };
+}
+
+/** The four edges as sliders, for the keyboard and screen readers; the mouse drags the surface under them. */
+function EdgeSliders({
+  box,
+  size,
+  scale,
+  onMove,
+}: {
+  box: Rect;
+  size: Size;
+  scale: number;
+  onMove: (handle: CropHandle, delta: Point) => void;
+}) {
+  const at = {
+    w: { x: box.x, y: box.y + box.height / 2, value: box.x, max: size.width },
+    e: {
+      x: box.x + box.width,
+      y: box.y + box.height / 2,
+      value: box.x + box.width,
+      max: size.width,
+    },
+    n: { x: box.x + box.width / 2, y: box.y, value: box.y, max: size.height },
+    s: {
+      x: box.x + box.width / 2,
+      y: box.y + box.height,
+      value: box.y + box.height,
+      max: size.height,
+    },
+  };
+  return EDGES.map(({ handle, label, horizontal }) => (
+    <div
+      key={handle}
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-orientation={horizontal ? 'horizontal' : 'vertical'}
+      aria-valuemin={0}
+      aria-valuemax={at[handle].max}
+      aria-valuenow={Math.round(at[handle].value)}
+      aria-valuetext={`${Math.round(box.width)} × ${Math.round(box.height)}`}
+      className="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-white"
+      style={{ left: at[handle].x * scale, top: at[handle].y * scale }}
+      onKeyDown={(event) => {
+        const delta = keyStep(event, horizontal);
+        if (!delta) return;
+        event.preventDefault();
+        onMove(handle, delta);
+      }}
+    />
+  ));
 }
 
 /** The whole screen that was taken, with what was drawn on it: what a wider crop would show. */
@@ -82,8 +158,10 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
   const applying = useStudio((state) => state.actions.edit === 'busy');
   const [draft, setDraft] = useState<Rect | null>(null);
   const [hover, setHover] = useState<CropHandle | null>(null);
-  const surface = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  /** The box that the keys ask for, until it is made. */
+  const keyed = useRef<{ next: Rect | null; making: boolean }>({ next: null, making: false });
 
   const full = fullCrop(size);
   const shown = crop ?? full;
@@ -92,7 +170,7 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
   const cut = crop !== null || draft !== null;
 
   const toImage = (event: { clientX: number; clientY: number }): Point => {
-    const bounds = surface.current?.getBoundingClientRect();
+    const bounds = area.current?.getBoundingClientRect();
     return {
       x: (event.clientX - (bounds?.left ?? 0)) / scale,
       y: (event.clientY - (bounds?.top ?? 0)) / scale,
@@ -139,6 +217,24 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
     void controller.resize(box).finally(() => setDraft(null));
   };
 
+  /** Keys pressed faster than pictures are made: only the last box is made next. */
+  const moveEdge = (handle: CropHandle, delta: Point): void => {
+    const queue = keyed.current;
+    queue.next = dragCrop(queue.next ?? box, handle, delta, size, null);
+    setDraft(queue.next);
+    if (queue.making) return;
+    queue.making = true;
+    void (async () => {
+      while (queue.next) {
+        const next = queue.next;
+        await controller.resize(next);
+        if (queue.next === next) queue.next = null;
+      }
+      queue.making = false;
+      setDraft(null);
+    })();
+  };
+
   if (!imageUrl) return null;
   return (
     <FrameShell
@@ -147,13 +243,31 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
       glow={glow}
       overlay={
         resizable ? (
-          <CropHandles
-            crop={box}
-            view={full}
-            cssScale={scale}
-            width={fit.width}
-            height={fit.height}
-          />
+          <>
+            <CropHandles
+              crop={box}
+              view={full}
+              cssScale={scale}
+              width={fit.width}
+              height={fit.height}
+            />
+            {/* Outside the picture's rounded clip, so that the corners can be taken hold of. */}
+            <div ref={area} className="absolute inset-0">
+              <div
+                data-testid="resize-surface"
+                className="absolute touch-none"
+                style={{
+                  inset: -HANDLE_TOLERANCE_CSS,
+                  cursor: hover ? CROP_CURSORS[hover] : 'default',
+                }}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={() => finish(true)}
+                onPointerCancel={() => finish(false)}
+              />
+              <EdgeSliders box={box} size={size} scale={scale} onMove={moveEdge} />
+            </div>
+          </>
         ) : null
       }
     >
@@ -184,18 +298,6 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
           width={fit.width}
           height={fit.height}
           plain={draft === null}
-        />
-      ) : null}
-      {resizable ? (
-        <div
-          ref={surface}
-          data-testid="resize-surface"
-          className="absolute inset-0 touch-none"
-          style={{ cursor: hover ? CROP_CURSORS[hover] : 'default' }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={() => finish(true)}
-          onPointerCancel={() => finish(false)}
         />
       ) : null}
     </FrameShell>

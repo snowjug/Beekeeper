@@ -15,7 +15,8 @@ import type {
   StudioWindow,
   StudioWindows,
 } from './platform';
-import type { ScrollCapture, ScrollOutcome } from './scroll/service';
+import type { ScrollEnd } from './scroll/engine';
+import type { ScrollCapture, ScrollOutcome, ScrollTarget } from './scroll/service';
 import {
   StudioError,
   type SessionAccess,
@@ -36,8 +37,8 @@ export interface StudioControllerDeps {
   >;
   settings: () => StudioSettings;
   captures: Pick<CaptureStore, 'put' | 'delete'>;
-  /** Screenshot of the display under the cursor without Beekeeper's overlays. */
-  captureScreen: () => Promise<{ png: Buffer; width: number; height: number }>;
+  /** A picture of the screen of a display (by default the one under the pointer), without Beekeeper's overlays. */
+  captureScreen: (displayId?: number) => Promise<{ png: Buffer; width: number; height: number }>;
   fs: Pick<StudioFs, 'readFile'>;
   /** Writes a PNG into the screenshots folder with a free "Beekeeper <date> <time>.png" name. */
   saveNew: (png: Buffer) => Promise<string>;
@@ -58,6 +59,9 @@ const SCROLL_MESSAGES: Record<Exclude<ScrollOutcome['status'], 'ok' | 'stopped'>
   'not-allowed': 'Not allowed here',
   unavailable: 'Could not scroll',
 };
+/** How a long picture ends that does not reach the end of the page, though nothing the user did stopped it. */
+const PARTIAL_ENDS: ReadonlySet<ScrollEnd> = new Set(['lost', 'covered', 'refused', 'limit']);
+const PARTIAL_MESSAGE = 'Not the whole page';
 
 /** The preview reports that the image is decoded; the window is shown only then. */
 const READY_TIMEOUT_MS = 3000;
@@ -160,7 +164,8 @@ export class StudioController implements SessionAccess {
       if (settings.capture.openStudio) this.deps.windows.ensure();
       if (hadWindow || restore) await sleep(SCREEN_SETTLE_MS);
       const [shot, target] = await Promise.all([
-        this.deps.captureScreen(),
+        // The same display for the picture and for the window under it, though the pointer may move meanwhile.
+        this.deps.captureScreen(display.id),
         settings.capture.openStudio ? this.windowUnder(display) : null,
       ]);
       // Behind the preview when there is one; without a preview the user stays where they were.
@@ -186,7 +191,7 @@ export class StudioController implements SessionAccess {
   }
 
   /** The window that a picture of `display` shows on top: what a scroll capture of it scrolls. */
-  private async windowUnder(display: DisplayInfo): Promise<string | null> {
+  private async windowUnder(display: DisplayInfo): Promise<ScrollTarget | null> {
     try {
       return (await this.deps.scrollCapture?.under(display)) ?? null;
     } catch (error) {
@@ -306,7 +311,7 @@ export class StudioController implements SessionAccess {
         : { ok: false, message: SCROLL_MESSAGES[outcome.status] };
     }
     await this.openLong(record, outcome);
-    return { ok: true };
+    return { ok: true, ...(PARTIAL_ENDS.has(outcome.end) ? { message: PARTIAL_MESSAGE } : {}) };
   }
 
   private async openLong(
@@ -392,7 +397,7 @@ export class StudioController implements SessionAccess {
     source: StudioSource,
     originalPath: string | null,
     /** The window that the picture of the screen shows on top, which can be scroll-captured. */
-    scrollTarget: string | null,
+    scrollTarget: ScrollTarget | null,
   ): SessionRecord {
     return {
       id: (this.deps.newId ?? randomUUID)(),

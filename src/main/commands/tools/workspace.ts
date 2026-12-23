@@ -90,8 +90,8 @@ function list(ctx: RunContext, workspaces: Workspaces): CommandResult {
       all.length === 0
         ? 'You have no workspaces yet.'
         : all.length === 1
-          ? 'You have one workspace. It is on the screen.'
-          : `You have ${String(all.length)} workspaces. They are on the screen.`,
+          ? 'Your workspace is on the screen.'
+          : `Your ${String(all.length)} workspaces are on the screen.`,
   };
 }
 

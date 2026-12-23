@@ -103,7 +103,12 @@ function copyRegion(
 /** The part of `rect` that is on the canvas (image pixels): what lies outside it cannot be read. */
 function onCanvas(ctx: CanvasRenderingContext2D, rect: Rect): Rect | null {
   const { a, d, e, f } = ctx.getTransform();
-  const whole = { x: -e / a, y: -f / d, width: ctx.canvas.width / a, height: ctx.canvas.height / d };
+  const whole = {
+    x: -e / a,
+    y: -f / d,
+    width: ctx.canvas.width / a,
+    height: ctx.canvas.height / d,
+  };
   return rectIntersection(rect, whole);
 }
 

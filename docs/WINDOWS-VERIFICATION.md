@@ -922,17 +922,25 @@ the owner's own programs, scaling and screens.
    is saved and copied as your settings say.
 2. Do the same in Notepad or WordPad, File Explorer (a long folder in Details view), Word or a PDF reader, and the Windows
    Settings app; at 100, 150 and 200 percent scaling. Note any program where it stops early, repeats or skips lines.
-3. Start it again and press Esc halfway, then again and move the mouse across the screen: each stops at once and keeps
-   what it had. Press the screenshot key while it scrolls: the same.
+3. Start it again and press Esc halfway, then again and move the mouse across the screen, then again and tap a letter:
+   each stops at once and keeps what it had. Press the screenshot key while it scrolls: the same. Start it with the
+   keyboard (Tab to the button, Enter): it runs to the end.
 4. Try it on a program that is never touched (a password manager, a terminal): it says "Not allowed here" and nothing
    scrolls. On a window that cannot scroll it says "Nothing to scroll" and the screenshot comes back.
+5. On a page with a large cookie banner or chat pane at the bottom, the banner is once, at the end. A page longer than
+   the capture goes (80 steps or 20,000 pixels) says "Not the whole page" and keeps what it has.
+6. With two monitors of different scaling, take the screenshot on the second one and scroll: the window there scrolls,
+   and the long picture is whole and sharp.
 
 ### SC-02: The edges of the preview
 
-1. Take a screenshot and drag an edge of the preview inwards: the rest is dimmed and the picture that Copy and Save give is
-   the bright part. Drag the edge out again, up to the whole screen: it is the whole screenshot again.
-2. Crop it, open **Edit**, choose the crop tool: the crop can be made wider there too, and **Reset** gives the whole screen
+1. Take a screenshot and drag an edge, then a corner, of the preview inwards: the rest is dimmed and the picture that
+   Copy and Save give is the bright part. Drag it out again, up to the whole screen: it is the whole screenshot again.
+2. Tab to an edge (it shows a ring) and press the arrow keys, with and without Shift: the edge moves.
+3. Crop it, open **Edit**, choose the crop tool: the crop can be made wider there too, and **Reset** gives the whole screen
    back.
+4. Blur a line of text, then drag an edge through the blur: nothing of the text can be read. Edit a long scroll capture:
+   it is readable, scrolls, and what you draw lands where you point.
 
 ## The assistant bar: cards and the keyboard
 
@@ -947,6 +955,13 @@ studio`. The card "Which one did you mean?" lists every choice in full: the butt
 2. Where the keyboard is. Open the bar and press Tab through it: every button shows a ring, and while the keyboard is in the
    field "Ask Beekeeper" the ring is round the pill (the blinking caret is not the indicator). Open History (the clock
    button, under More): the search field shows a ring around its box when it has the keyboard.
+
+## Voice: no unasked wake, no guessed action
+
+1. Turn the wake word on, leave the bar closed, and talk or play a video for 30 minutes without the phrase: the bar never opens. Say "hey bookkeeper" and "they be keeping it": it stays closed. Say "Hey Beekeeper" ten times: write down how many opened it.
+2. Wake it and say nothing: after a few seconds the bar closes by itself, with no card and no browser.
+3. Wake it and say something that is no command (`what a nice day`): a card shows the words that were heard, with a **Search** button. No browser opens by itself.
+4. With Notepad open, say `close this window` (it asks about unsaved text), `switch to chrome`, `pause` and `next song`: each does that and nothing else. With read-only mode on, `close this window` is refused.
 
 ## HiveLive
 

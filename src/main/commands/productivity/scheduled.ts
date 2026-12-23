@@ -336,12 +336,12 @@ function describeMany(
   switch (spec.type) {
     case 'timer': {
       const left = formatDuration(Math.max(0, first.endsAt - ctx.now.getTime()));
-      return `You have ${count(records.length, 'timer')} running. The next one has ${left} left.`;
+      return `You have ${count(records.length, 'timer')} running; the next has ${left} left.`;
     }
     case 'alarm':
-      return `You have ${count(records.length, 'alarm')} set. The next one is ${due}.`;
+      return `You have ${count(records.length, 'alarm')} set; the next is ${due}.`;
     case 'reminder':
-      return `You have ${count(records.length, 'reminder')}. The next one is ${due}: ${first.label}.`;
+      return `You have ${count(records.length, 'reminder')}; the next is ${due}: ${first.label}.`;
   }
 }
 

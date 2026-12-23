@@ -298,7 +298,7 @@ describe('open-app run', () => {
     const result = await runCommand(openAppCommand, { query: 'notepad' }, harness);
     expect(result.cards[0]).toMatchObject({
       tone: 'error',
-      detail: 'Something unexpected went wrong. Please try again.',
+      detail: 'Something unexpected went wrong.',
     });
   });
 

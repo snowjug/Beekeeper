@@ -14,7 +14,7 @@ export interface ScrollPorts {
   grab(area: PixelRect): Promise<Frame>;
   cursor(): Point | null;
   moveCursor(point: Point): void;
-  /** A key or a mouse button is held: the user is doing something. */
+  /** A key or a mouse button was pressed since the capture was asked for: the user is doing something. */
   pressed(): boolean;
   /** Turns the mouse wheel by `notches` (negative scrolls down, also parts of one); false when Windows would not take it. */
   wheel(notches: number): boolean;
@@ -33,7 +33,7 @@ export interface ScrollRequest {
   maxHeight: number;
 }
 
-export type ScrollEnd = 'end' | 'stopped' | 'mouse' | 'covered' | 'lost' | 'limit';
+export type ScrollEnd = 'end' | 'stopped' | 'mouse' | 'covered' | 'refused' | 'lost' | 'limit';
 
 export interface ScrollResult {
   frame: Frame;
@@ -112,7 +112,9 @@ export async function scrollAndStitch(
   };
 
   /** Turns the wheel over the window; why not, when it may not. */
-  const turn = async (notches: number): Promise<'sent' | 'stopped' | 'mouse' | 'covered'> => {
+  const turn = async (
+    notches: number,
+  ): Promise<'sent' | 'stopped' | 'mouse' | 'covered' | 'refused'> => {
     if (stopped()) return 'stopped';
     if (userActs()) return 'mouse';
     const reaches = await ports.reaches(wheelAt);
@@ -129,7 +131,7 @@ export async function scrollAndStitch(
       takenOver = true;
       return 'mouse';
     }
-    if (!ports.wheel(notches)) return 'covered';
+    if (!ports.wheel(notches)) return 'refused';
     await ports.sleep(20);
     const after = ports.cursor();
     if (after && distance(after, wheelAt) > 2) takenOver = true;
@@ -147,8 +149,6 @@ export async function scrollAndStitch(
   let still = 0;
   let recoveries = 0;
   try {
-    // What was pressed before (the button that started this) does not count.
-    ports.pressed();
     place(park);
     stitcher = new Stitcher(await rest());
     for (let step = 0; step < SCROLL_LIMITS.steps; step += 1) {

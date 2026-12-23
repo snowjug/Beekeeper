@@ -22,12 +22,15 @@ export type ScrollOutcome =
   /** Nothing moved, the program is one that is never touched, it could not be done, or it was stopped before it began. */
   | { status: 'nothing' | 'not-allowed' | 'unavailable' | 'stopped' };
 
+/** The window under a picture, as it was told then: its handle alone may be given to another window later. */
+export type ScrollTarget = Pick<ProbedWindow, 'id' | 'pid' | 'app'>;
+
 export interface ScrollCapture {
   /**
    * The window that a picture of `display` taken now shows on top, which is the one a scroll capture of that picture
    * scrolls; null when there is none or it cannot be told.
    */
-  under(display: { workArea: Rect; scaleFactor: number }): Promise<string | null>;
+  under(display: { workArea: Rect; scaleFactor: number }): Promise<ScrollTarget | null>;
   /**
    * Scrolls `target`, the window under a picture of `display`, and only it. Aborting `signal` stops it, keeping what it
    * has.
@@ -35,7 +38,7 @@ export interface ScrollCapture {
   run(
     display: { bounds: Rect; workArea: Rect; scaleFactor: number },
     signal: AbortSignal,
-    target: string,
+    target: ScrollTarget,
   ): Promise<ScrollOutcome>;
 }
 
@@ -66,6 +69,10 @@ const MIN_SIDE = 200;
 const PROBE_MS = 2000;
 /** What the preview needs to leave the screen before the first picture. */
 const SETTLE_MS = 70;
+/** How often the keys are looked at while waiting: a press is held longer than this. */
+const KEY_LOOK_MS = 20;
+/** How long the keys that stopped a capture are waited for to be let go. */
+const RELEASE_MS = 3000;
 /** How far a notch of the wheel scrolls in most browsers and editors, at 100 %. */
 const NOTCH_PX = 100;
 /** The frame that Windows puts a program of the store in: a window that is only that cannot be told apart. */
@@ -102,7 +109,7 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
   const excluded = (window: ProbedWindow): boolean =>
     window.app === null || window.app === UNKNOWN_HOST || deps.offLimits(window);
 
-  const run: ScrollCapture['run'] = async (display, signal, id) => {
+  const run: ScrollCapture['run'] = async (display, signal, wanted) => {
     // Heard from the first moment: a stop while the screen settles or the mouse is loaded must not be lost.
     const scope = deps.stop.begin('scroll-capture');
     const abort = (): void => scope.cancel('ui');
@@ -110,7 +117,7 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     if (signal.aborted) abort();
     const release = deps.onEscape(() => scope.cancel('esc'));
     try {
-      return await scroll(display, scope.signal, id);
+      return await scroll(display, scope.signal, wanted);
     } finally {
       release();
       signal.removeEventListener('abort', abort);
@@ -121,18 +128,38 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
   const scroll = async (
     display: Parameters<ScrollCapture['run']>[0],
     signal: AbortSignal,
-    id: string,
+    wanted: ScrollTarget,
   ): Promise<ScrollOutcome> => {
-    // The preview was hidden just now: a moment for it to leave the screen.
-    await sleep(SETTLE_MS);
-    const [mouse, grabber, windows] = await Promise.all([deps.mouse(), deps.grabber(), visible()]);
+    const mouse = await deps.mouse();
     if (signal.aborted) return { status: 'stopped' };
-    if (!mouse || !grabber || !windows) return { status: 'unavailable' };
-    // Only the window of the picture: another one that has its place now is not what the user asked for.
+    if (!mouse) return { status: 'unavailable' };
+    // What was pressed before (the click or key that asked for this) does not count; anything pressed from now on does.
+    const acted = mouse.watchKeys();
+    let tapped = false;
+    const look = (): boolean => (tapped ||= acted());
+    // A short press is seen while it is held, also when another program takes the "pressed since" bit.
+    const wait = async (ms: number): Promise<void> => {
+      for (let left = ms; left > 0; left -= KEY_LOOK_MS) {
+        await sleep(Math.min(left, KEY_LOOK_MS));
+        look();
+      }
+    };
+    /** Stopped by Esc, the emergency stop or a key before anything moved. */
+    const stopped = (): boolean => signal.aborted || look();
+
+    // The preview was hidden just now: a moment for it to leave the screen.
+    await wait(SETTLE_MS);
+    const [grabber, windows] = await Promise.all([deps.grabber(), visible()]);
+    if (stopped()) return { status: 'stopped' };
+    if (!grabber || !windows) return { status: 'unavailable' };
+    // Only the window of the picture: another one that has its place (or its handle) now is not what was asked for.
     const target = pickTarget(
-      windows.filter((window) => window.id === id),
+      windows.filter(
+        (window) =>
+          window.id === wanted.id && window.pid === wanted.pid && window.app === wanted.app,
+      ),
       deps.physical(display),
-      id,
+      wanted.id,
     );
     if (!target) return { status: 'nothing' };
     const { window, area } = target;
@@ -173,9 +200,9 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
       grab,
       cursor: () => mouse.position(),
       moveCursor: (point) => mouse.move(point),
-      pressed: () => mouse.pressed(),
+      pressed: look,
       wheel: (notches) => mouse.wheel(notches),
-      sleep,
+      sleep: wait,
     };
     // In the scroll bar, near the bottom, where a hover light stays out of what is added.
     const park = { x: area.x + area.width - 2, y: area.y + Math.round(area.height * 0.92) };
@@ -195,14 +222,20 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     try {
       unmark = deps.mark(display.bounds);
       const active = await deps.windows.activate(window, signal);
-      if (signal.aborted) return { status: 'stopped' };
+      if (stopped()) return { status: 'stopped' };
       if (!active) return { status: 'unavailable' };
       const result = await scrollAndStitch(ports, { ...request, signal });
       deps.logger.info('Scroll capture ended', { end: result.end, rows: result.frame.height });
+      // Let what stopped it be let go: the rest of a combination (Alt+Shift+S) then still comes while it scrolls, and is
+      // taken as a stop, not as a new screenshot that would replace this one.
+      for (let waited = 0; result.end === 'mouse' && waited < RELEASE_MS && acted();) {
+        await sleep(KEY_LOOK_MS);
+        waited += KEY_LOOK_MS;
+      }
       if (result.scrolled === 0) {
-        if (signal.aborted) return { status: 'stopped' };
-        // A page that was scrolled but could not be put together is not one with nothing to scroll.
-        return { status: result.end === 'lost' ? 'unavailable' : 'nothing' };
+        if (signal.aborted || result.end === 'mouse') return { status: 'stopped' };
+        // Only a page that came to its end has nothing to scroll: else it could not be done.
+        return { status: result.end === 'end' ? 'nothing' : 'unavailable' };
       }
       const { width, height } = result.frame;
       return { status: 'ok', png: deps.encode(result.frame), width, height, end: result.end };
@@ -213,10 +246,13 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
   };
 
   const under: ScrollCapture['under'] = async (display) => {
+    // Loaded before it is asked for, so that a key pressed as a scroll capture starts is not missed.
+    void deps.mouse();
     const windows = await visible();
     if (!windows) return null;
     const front = await deps.windows.foreground(AbortSignal.timeout(PROBE_MS));
-    return pickTarget(windows, deps.physical(display), front?.id)?.window.id ?? null;
+    const window = pickTarget(windows, deps.physical(display), front?.id)?.window;
+    return window ? { id: window.id, pid: window.pid, app: window.app } : null;
   };
 
   return { under, run };
