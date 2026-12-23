@@ -769,6 +769,8 @@ fn a_file_at_a_root_is_never_searched_on_the_web() {
         "read the file /[payroll]",
         "open file /$payroll",
         r#"read "/[payroll]""#,
+        // c-sec 170127: words that describe the file, in a folder of the system, typed with its capitals.
+        r"read the error log C:\ProgramData\Acme\deal-price-917.log",
     ] {
         let fake = Fake::default();
         let result = send(&fake, &Kept::default(), text, &json!({}));
