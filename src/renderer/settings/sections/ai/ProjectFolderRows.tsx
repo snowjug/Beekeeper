@@ -58,7 +58,7 @@ export function ProjectFolderRows() {
     <>
       <ToggleRow
         label="Let tasks read a project folder"
-        description="Only the one folder you choose."
+        description="One folder that you choose."
         more={`A task may list, read and search the files of one folder that you choose, such as a code project: the Developer Bee does it while the bees help, the Queen herself when they are off. It needs the same permission as any look at your files (by default you are asked once for each task). ${changes} Files whose names say that they hold passwords or keys, installed and built files, version-control folders and links are not read, and with “Hide passwords and card numbers from tasks” on in Guardian those found inside a file are hidden. What is read goes to the language models that plan the task, their fallbacks too: with a model in the cloud it leaves this PC, and “Keep questions on this PC” keeps it here. Once a task has read the folder, every change needs your click.`}
         checked={ai.agentDeveloper}
         onChange={reading.change}

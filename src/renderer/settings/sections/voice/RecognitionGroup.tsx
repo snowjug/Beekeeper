@@ -115,7 +115,7 @@ export function RecognitionGroup() {
   return (
     <SettingsGroup
       title="Speech recognition"
-      footer="Your voice leaves this PC only with Azure Speech."
+      footer="Recognition sends your voice online only with Azure Speech."
     >
       <div
         role="radiogroup"

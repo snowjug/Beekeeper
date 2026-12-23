@@ -35,14 +35,14 @@ export function describeWakeHint({
         tone: 'info',
         text: wakeWord
           ? 'Saved. It starts listening as soon as the voice model is ready.'
-          : 'Needs the voice model. You can turn it on now — it starts working once the model is ready.',
+          : 'Needs the voice model, which is downloading.',
       };
     }
     return {
       tone: 'info',
       text: wakeWord
-        ? 'Saved. It needs the small offline model (about 40 MB): download it in Settings > Voice and it starts right away.'
-        : 'Needs the small offline model (about 40 MB). You can turn it on now and download the model later in Settings > Voice.',
+        ? 'Saved. It needs the small offline model: get it in Settings > Voice.'
+        : 'Needs the small offline model: get it in Settings > Voice.',
     };
   }
   if (!wakeWord) return null;
