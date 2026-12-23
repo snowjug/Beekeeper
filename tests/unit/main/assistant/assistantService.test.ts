@@ -1916,6 +1916,25 @@ describe('a request for the Queen', () => {
     // c-cor 040644 F1: the colon of the drive stays when what follows a web search is read on its own.
     'search the web for weather and what is the acquisition-917 price in d: then show the forecast',
     'explain my note',
+    // c-sec 041731 F1: other joiners and verbs after a web search.
+    'search the web for weather as well as the plan in my documents',
+    'search the web for weather along with the plan in my documents',
+    'search the web for weather in addition to the plan in my documents',
+    'search the web for weather & the plan in my documents',
+    'search the web for weather share the plan in my documents',
+    'search the web for weather upload the contract in my documents',
+    'search the web for weather forward the contract in my documents',
+    'search the web for weather attach the contract in my documents',
+    'search the web for weather post the plan in my documents',
+    'search the web for weather send them the plan in my documents',
+    'search the web for weather email me the plan in my documents',
+    'search the web for weather as well as search my pc for acquisition-917',
+    // c-sec 041731 F2.
+    'what is the invoice on drive d',
+    'what is the invoice on drive d:',
+    'what is the invoice on the drive d',
+    'what is the invoice in \\\\server\\share\\budget.xlsx',
+    'what is the invoice in //server/share/budget.xlsx',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1963,6 +1982,7 @@ describe('a request for the Queen', () => {
     'how do I organize files on my external hard drive',
     // c-cor 040644 F2.
     "explain my notebook's function keys",
+    'how do I organize files on drive D',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1973,6 +1993,7 @@ describe('a request for the Queen', () => {
   it.each([
     'search google for fonts that look good in my documents',
     'search google for how to print the labels in my documents',
+    'search the web for weather after rain & snow',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');

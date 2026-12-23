@@ -1505,9 +1505,10 @@ architecture is built around "renderers cannot do anything the main process has 
   note and request is shown as text that cannot be opened by a click, a button is made only when the command of its words would take it as meant, and the card is never what "copy that" takes. No tool of a task reaches it.
   Words that name this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") are never taken by a command that sends words to the internet (the web and video searches, the dictionary,
   the weather, websites) nor by the answer that opens the browser, whatever else they hold, and such a search is not handed to a task, whose tools could search the web for them. A request about what is in your own places
-  ("... in my documents", "compare my notes on ...", "what did I write in my notes ...", "mere documents mein") goes to no web command and no chat model (one that begins by asking to search the web goes there), unless all it
+  ("... in my documents", "compare my notes on ...", "what did I write in my notes ...", "mere documents mein") goes to no web command and no chat model, unless all it
   asks is how to manage files or about a folder in trouble (every word of such a
-  question is one of a fixed list, so nothing of a file can be in it), and the model's later prompts leave it out
+  question is one of a fixed list, so nothing of a file can be in it), or it asks to search the web and names your places only in the words of that search (a later part that names them or asks what is in them holds the
+  whole request back). The model's later prompts leave it out
   (`src/main/commands/lib/thisPc.ts`). One that looks through them or asks what was kept there goes to no task by itself: one that goes on to do something with what is found asks first ("Start a task about your own files?",
   the words shown), and the planner is given them only on the yes, so that no reading of the words, however wrong, sends them; a task that would take a question about what is in them ("check my files for ...") asks first too.
   A request that only says what to do with files as such (move, rename, sort, delete … "the PDFs in my downloads to documents", every word from a fixed list), or only counts them ("go over my notes and then tell me how

@@ -232,6 +232,8 @@ const MINE_SAYS = new RegExp(
 const MEDIA = String.raw`(?:videos|music(?!\s+(?:app|player|service|account|subscription|theory|taste)\b))`;
 /** OneDrive and a drive of the user's ("my usb drive", "my external hard drive", "the d: drive"), not the drive to work. */
 const DRIVE = String.raw`(?:onedrive(?:\s*-\s*\w+)?|(?:(?:usb|external|hard|shared|network|removable|backup)\s+){0,2}(?:[a-z]:?\s+)?drive(?!\s+(?:to|home|there|back)\b))`;
+/** "drive d", "drive e:": a letter said after ("a" and "i" are words too, and are read as letters only with their colon). */
+const DRIVE_LETTER = String.raw`drive\s+(?:[b-hj-z]:?|[ai]:)`;
 /** "how do I see what's in my clipboard": a question of how to look, with nothing more asked of what is there. */
 const SEE_WHAT = new RegExp(
   String.raw`^how\s+(?:to|(?:do|can|could|would|should)\s+(?:i|you|we))\s+(?:see|check|find\s+out|view|tell|list)\s+what(?:'?s|\s+is)\s+(?:in|on|inside|within)\s+(?:(?:my|your|the|this)\s+)?(?:${OWN_NOUN}|${MEDIA}|${DRIVE})(?:\s+folder)?\s*[?.!]*$`,
@@ -242,7 +244,7 @@ const GO_THROUGH = new RegExp(String.raw`\bgo(?:ing)?\s+through\s+${OWN_THINGS}\
  * A folder or a drive of the user's, anywhere in a sentence, however it is named: "in my notes", "in the documents folder", "from your downloads", "on my usb drive", "in onedrive".
  */
 const MY_PLACE = new RegExp(
-  String.raw`(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+(?:${OWN_NOUN}|${MEDIA}|${DRIVE})|(?:(?:the|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:(?:usb|external|removable|backup|hard|shared|network)\s+(?:hard\s+)?|[a-z]:?\s+)drive|(?:(?:my|the|your)\s+)?[a-z]:)(?=[\s\\/,;.?!']|$)`,
+  String.raw`(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+(?:${OWN_NOUN}|${MEDIA}|${DRIVE})|(?:(?:the|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:(?:usb|external|removable|backup|hard|shared|network)\s+(?:hard\s+)?|[a-z]:?\s+)drive|(?:(?:the|this|that|my|your|our)\s+)?${DRIVE_LETTER}|(?:(?:my|the|your)\s+)?[a-z]:|(?:\\\\|//)[\w.$-]+)(?=[\s\\/,;.?!']|$)`,
 );
 /**
  * A question of how it is done, up to its verb: "how do I save", "how can I start going through", "the best way to go through". Only the words of keeping or of looking through that it holds
@@ -296,7 +298,7 @@ const UPKEEP = String.raw`(?:sav(?:e|ing)|stor(?:e|ing)|keep(?:ing)?|put(?:ting)
  * A place of no one's words: the user's own folders, devices, and who is shared with. Each reads one way only (inside the repeats of `AS_SUCH` a second way would take for ever to fail): "usb
  * drive" is "usb" and then "drive", and "a drive" is no drive letter.
  */
-const SOME_PLACE = String.raw`(?:(?:old|new|other|external|hard|shared|network|removable|backup)\s+){0,2}(?:${OWN_NOUN}|videos|music|pc|computer|laptop|(?:(?:[b-z]|[a-z]:)\s+)?drive|usb(?:\s+stick)?|phone|camera|onedrive|cloud|team|family|friends|colleagues|coworkers)(?:\s+(?:folder|drive))?`;
+const SOME_PLACE = String.raw`(?:(?:old|new|other|external|hard|shared|network|removable|backup)\s+){0,2}(?:${OWN_NOUN}|videos|music|pc|computer|laptop|${DRIVE_LETTER}|(?:(?:[b-z]|[a-z]:)\s+)?drive|usb(?:\s+stick)?|phone|camera|onedrive|cloud|team|family|friends|colleagues|coworkers)(?:\s+(?:folder|drive))?`;
 /** Where, how and how well, after which the clause ends. */
 const AS_SUCH = String.raw`(?:\s+(?:by\s+(?:name|date|type|size|kind|month|year)(?:\s+or\s+(?:name|date|type|size|kind))?|(?:in|on|from|to|into|onto|inside|within|with|under)\s+(?:(?:my|your|our|the|this|that|a|an)\s+)?${SOME_PLACE}|faster|quickly|easily|better|properly|safely|automatically|again|and\s+${UPKEEP}\s+${SOME_FILES}))*\s*[?.!]*$`;
 /** "how do I organize …", "how can I start going through …", "help me back up …", "is there anything wrong with saving …", "what should I put on …". */
@@ -331,14 +333,15 @@ const MY_CONTENT = new RegExp(
   String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of)\s+${MY_OBJECT}\b`,
 );
 /**
- * Where another request may follow a web search: a mark, a joiner, or a verb of its own with its object ("… print the contract"; "how to print the labels" goes on).
+ * Where another request may follow a web search: a mark, a joiner ("as well as", "&"), or a verb of its own with its object ("… print the contract", "… email me the plan"; "how to print the
+ * labels" goes on).
  */
 const AFTER_WEB =
-  /\s*[,;]\s*|\s+(?:and|then|also|plus|next|finally|after\s+that|afterwards|after\s+which|so|but|because|before|if|when|while)(?=\s|$)|(?<!\bto)(?=\s+(?:print|check|read|send|e-?mail|open|summari[sz]e|explain|translate|compare|review|analy[sz]e|scan|copy|move|rename|delete|find|show|tell)\s+(?:the|my|our|this|that|all)\b)/;
+  /\s*[,;()]\s*|\s+[&+/–—-]+(?=\s)|\s+(?:and(?:\/or)?|then|also|plus|next|finally|as\s+well\s+as|along\s+with|together\s+with|in\s+addition\s+to|besides|additionally|moreover|furthermore|meanwhile|after|afterwards|so|but|because|before|if|when|while)(?=\s|$)|(?<!\bto)(?=\s+(?:print|check|read|send|e-?mail|mail|message|share|forward|attach|upload|post|give|save|open|summari[sz]e|explain|translate|compare|review|analy[sz]e|scan|copy|move|rename|delete|find|show|tell)\s+(?:the|my|our|your|this|that|these|those|all|a|an|some|me|us|them|him|her|it)\b)/;
 
 /**
  * A clause that names a place of the user's own, or what is in their things, and is no such help: what it asks about is theirs ("the plan in my documents", "compare my notes on …"). A web
- * search ("search the web for …") is the web's, as a search of this PC is told apart, but not what is asked after it.
+ * search ("search the web for …") is the web's, as a search of this PC is told apart, but not what is asked after it, a search of this PC too ("… as well as search my pc for …").
  */
 function asksAboutMine(plain: string): boolean {
   return (
@@ -350,13 +353,13 @@ function asksAboutMine(plain: string): boolean {
               .trim()
               .split(AFTER_WEB)
               .slice(1)
-              .map((after) => ({ words: after, said: alone(after) }))
-          : [{ words: clause, said: clause.trim() }],
+              .map((after) => ({ words: after, said: alone(after), afterWeb: true }))
+          : [{ words: clause, said: clause.trim(), afterWeb: false }],
       )
       // A place is read in the words as they are (the colon of "d:" stays); what they ask, as a request of its own.
       .some(
-        ({ words, said }) =>
-          (MY_PLACE.test(words) || MY_CONTENT.test(words)) &&
+        ({ words, said, afterWeb }) =>
+          (MY_PLACE.test(words) || MY_CONTENT.test(words) || (afterWeb && asksThisPc(said))) &&
           !WEB_FIRST.test(said) &&
           !HELP.some((help) => help.test(said)),
       )
