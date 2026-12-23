@@ -502,6 +502,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       return { ok: false, reason: 'unknown-window' };
     }
     const { key } = noted;
+    // Without a mark it cannot be told from a new window with its handle (Windows refuses a mark to a program that runs as administrator, as it would refuse to close it).
+    if (key.mark === undefined) return { ok: false, reason: 'refused' };
     const listed = await deps.probe.visible(signal);
     if (signal.aborted) return { ok: false, reason: 'stopped' };
     if (listed === null) return { ok: false, reason: 'cannot-look' };
@@ -561,9 +563,16 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
     const { window, minimized } = picked;
     if (minimized) {
-      await deps.placer.place({ id: window.id, pid: window.pid }, { state: 'unminimize' }, signal);
+      // Read-only mode is asked of the placer too, right before it changes the window.
+      const restored = await deps.placer.place(
+        { id: window.id, pid: window.pid },
+        { state: 'unminimize' },
+        signal,
+        () => !policyNow().readOnly,
+      );
       if (signal.aborted) return { ok: false, reason: 'stopped' };
       if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
+      if (!restored.ok) return { ok: false, reason: 'refused' };
     }
     const front = (await deps.probe.activate?.(window, signal)) ?? false;
     return front
@@ -1006,13 +1015,13 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
 
     noteForeground() {
       try {
-        const { enabled } = policyNow();
+        policyNow();
         const key = deps.placer.foregroundNow();
         forgetNoted();
-        // "This window" is the window that has the keys now, before the bar takes them; its handle and process are all that is noted, as "close this window" needs no switch. While arranging is on it is
-        // marked at once, so that a new window that is given its handle later is not taken for it.
+        // "This window" is the window that has the keys now, before the bar takes them, whether arranging is on or not, as "close this window" needs no switch. It is marked at once, so that a new window that
+        // is given its handle later is not taken for it.
         if (key !== null && key.pid !== deps.selfPid) {
-          noted = { key: enabled ? deps.placer.mark(key) : key, at: deps.now() };
+          noted = { key: deps.placer.mark(key), at: deps.now() };
         }
       } catch (error) {
         forgetNoted();

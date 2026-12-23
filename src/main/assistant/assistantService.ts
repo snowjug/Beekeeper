@@ -609,14 +609,7 @@ export class AssistantService {
         (intent
           ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
             (await runIntent(intent, context)))
-          : await this.fallback(
-              text,
-              context,
-              settings,
-              generation,
-              source === 'voice',
-              woken,
-            ));
+          : await this.fallback(text, context, settings, generation, source === 'voice', woken));
     } finally {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;

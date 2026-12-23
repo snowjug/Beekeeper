@@ -124,7 +124,7 @@ describe('arranging windows, as the app composes it', () => {
     const result = await service.submit('tile my windows', 'text');
     expect(titleOf(result)).toBe('Arranging windows is off');
     expect(world.placer.foregroundAsked).toBe(1);
-    expect(world.placer.marks.size).toBe(0);
+    expect(world.placer.marks.size).toBe(1);
     expect(world.asked).toEqual({ visible: 0, monitors: 0 });
     expect(world.placer.placed).toEqual([]);
   });
