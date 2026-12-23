@@ -636,11 +636,11 @@ export class StudioController {
 
   /** The preview's edges were dragged: cuts the picture as it was taken anew, narrower or wider. */
   async resize(crop: Rect): Promise<void> {
-    if (!this.making) return this.cut(crop);
+    if (this.making === null) return this.cut(crop);
     // A change being made goes first and this one follows it: it is not dropped, and exports wait for both.
     const release = this.holdExports();
     const original = this.original;
-    while (this.making) await this.making;
+    while (this.making !== null) await this.making;
     const cut = this.original === original ? this.cut(crop) : Promise.resolve();
     release();
     await cut;
