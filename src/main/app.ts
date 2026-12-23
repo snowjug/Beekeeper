@@ -1927,7 +1927,10 @@ export function bootstrap(mainDir: string): AppContext {
   // ---- resilience: sleep/resume, display changes, crashes -------------------------------------------
   const recover = (reason: string): void => {
     logger.info(`Re-registering hotkeys and timers after ${listed(reason, ['resume', 'unlock'])}`);
-    hotkeys.refresh();
+    const before = hotkeys.status();
+    // Windows forgets the shortcuts across sleep: one that another app has taken meanwhile is told.
+    const lost = takenNotice(hotkeys.refresh(), () => openers.openSettings('hotkeys'), before);
+    if (lost !== null) notifier.notify(lost);
     timers.start();
     assistant.reposition();
   };

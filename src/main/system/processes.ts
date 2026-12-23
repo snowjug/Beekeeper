@@ -144,9 +144,12 @@ export function matchProcesses(
   const selected = scored.filter((entry) => entry.score >= top - SELECTION_SLACK);
   const allowed = new Map<number, RunningProcess>();
   let blocked: RunningProcess | null = null;
+  // A folder or a place is a window of Explorer, and closing Explorer closes every folder that is open.
+  const place = hits.some(({ alias }) => alias.place === true);
   for (const { window } of selected) {
-    if (isProtectedProcess(window, selfPid)) blocked ??= window;
-    else if (!allowed.has(window.pid)) allowed.set(window.pid, window);
+    if (isProtectedProcess(window, selfPid) || (place && compactName(window.name) === 'explorer')) {
+      blocked ??= window;
+    } else if (!allowed.has(window.pid)) allowed.set(window.pid, window);
   }
   return {
     matches: [...allowed.values()],
