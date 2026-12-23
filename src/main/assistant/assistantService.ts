@@ -140,10 +140,13 @@ const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
 const SURE_MATCH = 0.9;
 /** The commands that only search the web, which a step said after them does not belong to. */
 const SEARCHES_THE_WEB: ReadonlySet<string> = new Set(['web-search', 'youtube']);
-/** Words of a step that speak of what a search found ("and email them to sam"): the search and that step are then one request. */
-const OF_WHAT_WAS_FOUND = /\b(?:it|them|those|these|the\s+results?)\b/i;
+/** A step whose object is what the search found ("email them to sam", "tell me about it"): the search and that step are then one request. */
+const OF_WHAT_WAS_FOUND =
+  /^[\w-]+(?:\s+(?:me|us))?(?:\s+(?:all|both|some|a\s+copy)(?:\s+of)?)?(?:\s+(?:about|to|with|on))?\s+(?:it|them|those|these|(?:that|this)(?!\s+(?:window|app|tab|pc|computer|screen))|the\s+(?:(?:first|second|third|top|best|last)\s+)?(?:results?|ones?|links?|pages?))\b/i;
 /** A search of how something is done. */
 const HOW_TO = /\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b/i;
+/** From this score a command is meant after a search, one that asks for what it is missing ("set a timer") too; a guess at an app's name scores less. */
+const MEANT_STEP = 0.7;
 /** From this score an installed app is the one that was named (as the command that opens one takes it). */
 const APP_MATCH = 0.75;
 /** A program's name without spaces, marks and case: "Acme Tool" runs as "acmetool". */
@@ -662,8 +665,8 @@ export class AssistantService {
         asked === null
           ? this.searchAndStep(text, spoken.text, intent, context, source === 'voice')
           : null;
-      // Looked up only for a step that is not sure: nothing else waits before a command runs ("stop" counts the answer it ends).
-      if (two !== null && two.step.score < SURE_MATCH && !(await namesAnApp(two.step, context)))
+      // Looked up only for a step that may name an app: nothing else waits before a command runs ("stop" counts the answer it ends).
+      if (two !== null && two.step.score < MEANT_STEP && !(await namesAnApp(two.step, context)))
         two = null;
       result =
         asked ??

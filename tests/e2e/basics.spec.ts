@@ -312,14 +312,21 @@ test.describe('everyday commands, typed', () => {
     }
     const level = () =>
       helper('audio', ['-Action', 'get']).data as { percent: number; muted: boolean };
-    await ask(launched, 'set volume to 30');
-    await effect(launched, () => level().percent === 30);
-    await ask(launched, 'volume up');
-    await effect(launched, () => level().percent > 30);
-    await ask(launched, 'mute');
-    await effect(launched, () => level().muted);
-    await ask(launched, 'unmute');
-    await effect(launched, () => !level().muted);
+    // From another level, so that only the command can bring it to thirty.
+    helper('audio', ['-Action', 'set', '-Percent', '60']);
+    try {
+      await ask(launched, 'set volume to 30');
+      await effect(launched, () => level().percent === 30);
+      await ask(launched, 'volume up');
+      await effect(launched, () => level().percent > 30);
+      await ask(launched, 'mute');
+      await effect(launched, () => level().muted);
+      await ask(launched, 'unmute');
+      await effect(launched, () => !level().muted);
+    } finally {
+      const { percent } = start.data as { percent: number };
+      helper('audio', ['-Action', 'set', '-Percent', String(percent)]);
+    }
   });
 
   test('sets the brightness', async ({ launched }) => {
@@ -335,6 +342,8 @@ test.describe('everyday commands, typed', () => {
     const level = () =>
       (helper('brightness', ['-Action', 'get']).data as { percent: number }).percent;
     try {
+      // From another level, so that only the command can bring it to forty.
+      helper('brightness', ['-Action', 'set', '-Percent', '70']);
       await ask(launched, 'set brightness to 40');
       await effect(launched, () => level() === 40);
     } finally {
@@ -547,6 +556,9 @@ test.describe('everyday commands, spoken', () => {
 
   test('"set volume to thirty" sets it', async () => {
     const start = helper('audio', ['-Action', 'get']);
+    const level = () => (helper('audio', ['-Action', 'get']).data as { percent: number }).percent;
+    // From another level, so that only the words can bring it to thirty.
+    if (start.ok) helper('audio', ['-Action', 'set', '-Percent', '60']);
     const launched = await speak('set volume to thirty');
     try {
       const page = await openAssistant(launched.app, { listen: true });
@@ -556,19 +568,20 @@ test.describe('everyday commands, spoken', () => {
         });
         test.skip(true, `No sound device on this machine: ${start.message ?? ''}`);
       }
-      await effect(
-        launched,
-        () => (helper('audio', ['-Action', 'get']).data as { percent: number }).percent === 30,
-        90_000,
-      );
+      await effect(launched, () => level() === 30, 90_000);
     } finally {
       await launched.close();
+      if (start.ok) {
+        const { percent } = start.data as { percent: number };
+        helper('audio', ['-Action', 'set', '-Percent', String(percent)]);
+      }
     }
   });
 
   test('"set brightness to forty" sets it', async () => {
     const now = helper('brightness', ['-Action', 'get']).data as
       { supported: boolean; percent: number | null } | undefined;
+    if (now?.supported === true) helper('brightness', ['-Action', 'set', '-Percent', '70']);
     const launched = await speak('set brightness to forty');
     try {
       const page = await openAssistant(launched.app, { listen: true });
