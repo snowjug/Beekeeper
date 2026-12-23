@@ -1523,7 +1523,7 @@ export function bootstrap(mainDir: string): AppContext {
     stop.register(focusStop(focus));
   }
   privateSession.onChange((on) => {
-    if (!on) hiveTools.endPrivateSession();
+    if (!on) hiveTools.endPrivateSession(queen?.manager.overview());
   });
   // A private session began or ended: the clipboard history pauses, or starts again from where the clipboard stands then.
   privateSession.onChange(() => hiveTools.refresh());
