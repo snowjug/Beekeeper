@@ -173,11 +173,11 @@ fn snippet(text: &str, max: usize) -> String {
     }
 }
 
-/// A file that another program holds: nothing was deleted, and it is not said that there is nothing to delete.
-fn in_use(run: &Run, title: &str) -> Outcome {
+/// A file that another program holds: nothing is shown or deleted, and it is not said that there is nothing there.
+fn in_use(run: &Run, icon: &str, title: &str) -> Outcome {
     let card = run.status(
         "error",
-        "trash",
+        icon,
         title,
         Some("The file of your notes is in use by another program. Try again in a moment."),
     );
@@ -248,7 +248,12 @@ fn add(text: &str, run: &Run) -> Outcome {
 }
 
 fn list(query: Option<&str>, run: &Run) -> Outcome {
-    let (notes, total) = book(run).list(query, LIST_LIMIT);
+    let book = book(run);
+    if !book.readable() {
+        return in_use(run, "note", "Your notes cannot be shown");
+    }
+    let (notes, total) = book.list(query, LIST_LIMIT);
+    drop(book);
     let Some(latest) = notes.first() else {
         let (title, speech) = match query {
             Some(query) => (
@@ -305,7 +310,7 @@ fn list(query: Option<&str>, run: &Run) -> Outcome {
 fn delete_last(run: &Run) -> Outcome {
     let mut book = book(run);
     if !book.readable() {
-        return in_use(run, "Your note was not deleted");
+        return in_use(run, "trash", "Your note was not deleted");
     }
     if let Some(refused) = run.refused_now() {
         return refused;
@@ -333,7 +338,7 @@ fn delete_last(run: &Run) -> Outcome {
 fn clear(confirmed: bool, run: &Run) -> Outcome {
     let mut book = book(run);
     if !book.readable() {
-        return in_use(run, "Your notes were not deleted");
+        return in_use(run, "trash", "Your notes were not deleted");
     }
     let (_, total) = book.list(None, 0);
     if total == 0 {

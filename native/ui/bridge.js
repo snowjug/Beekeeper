@@ -5,6 +5,8 @@
   const slow = new Set([
     'assistant:submit',
     'assistant:cancelTimer',
+    'assistant:confirm',
+    'assistant:cancelPending',
     'assistant:cardAction',
     'app:openExternal',
     'app:copyText',

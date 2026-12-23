@@ -31,6 +31,10 @@ describe('web-search matching', () => {
     ['look up rust online', 'bing', 'rust'],
     ['search cats', 'bing', 'cats'],
     ['Hey Beekeeper, please google Best Pizza', 'google', 'best pizza'],
+    ['open google and search for cats', 'google', 'cats'],
+    ['open chrome and search cats', 'google', 'cats'],
+    ['open edge and look up cats', 'bing', 'cats'],
+    ['open my browser and search for cats', 'bing', 'cats'],
   ])('"%s" searches %s for "%s"', (text, engine, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query });
   });
@@ -80,6 +84,7 @@ describe('web-search matching', () => {
     'research the topic',
     'play some jazz',
     'open google.com',
+    'open google and search for cats. email them to sam',
   ])('does not claim "%s"', (text) => {
     expect(match(webSearchCommand, text)).toBeNull();
   });

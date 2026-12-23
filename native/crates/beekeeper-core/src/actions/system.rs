@@ -28,6 +28,11 @@ fn percent(slots: &Value) -> u8 {
 
 pub(super) fn volume(slots: &Value, run: &Run) -> Outcome {
     let action = slots["action"].as_str().unwrap_or("get");
+    if action != "get"
+        && let Some(refused) = run.refused_now()
+    {
+        return refused;
+    }
     let result = match action {
         "step" => run.platform.adjust_volume(delta(slots)),
         "set" => run.platform.set_volume(percent(slots)),
@@ -92,6 +97,11 @@ fn no_brightness(run: &Run) -> Outcome {
 
 pub(super) fn brightness(slots: &Value, run: &Run) -> Outcome {
     let action = slots["action"].as_str().unwrap_or("get");
+    if action != "get"
+        && let Some(refused) = run.refused_now()
+    {
+        return refused;
+    }
     let result = match action {
         "get" => run.platform.brightness(),
         "set" => run.platform.set_brightness(percent(slots)).map(Some),
@@ -135,6 +145,9 @@ pub(super) fn brightness(slots: &Value, run: &Run) -> Outcome {
 }
 
 pub(super) fn lock(run: &Run) -> Outcome {
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     if let Err(error) = run.platform.lock() {
         return run.failure("lock your PC", &error);
     }

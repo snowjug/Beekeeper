@@ -37,6 +37,8 @@ describe('open-app matching', () => {
     ['bring up the calculator', 'calculator'],
     ['open visual studio code', 'visual studio code'],
     ['OPEN   Notepad!', 'notepad'],
+    ['go to my documents', 'documents'],
+    ['calculator', 'calculator'],
   ])('extracts the app from "%s"', (text, query) => {
     expect(slotsOf(openAppCommand, text)).toEqual({ query });
   });
@@ -87,6 +89,8 @@ describe('open-app matching', () => {
     'open it',
     'launch that',
     'open everything',
+    'go to sleep',
+    'go to youtube',
     'what time is it',
     'set a timer for five minutes',
     'start a timer for five minutes',

@@ -151,6 +151,14 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
     if input.text.is_empty() {
         return None;
     }
+    if let Some(found) = web::apps::offered_choice(&input, context) {
+        return Some(Intent {
+            id: "open-app",
+            score: found.score,
+            slots: found.slots,
+            input,
+        });
+    }
     // A search of the user's own things on this PC is never taken by a command that sends words out of it.
     let local = this_pc::keeps_words(&input.text);
     words::exactly(context.heard, || {

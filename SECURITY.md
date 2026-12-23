@@ -1846,8 +1846,14 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   file, what was read before stands, and at start the locked settings (microphone off) stand for it.
 - It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
   or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
-- It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries) or a website
-  of its list of known sites, when a request names one.
+- It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries), a website
+  of its list of known sites by name, or the http(s) address that a request names ("open example.com").
+- It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
+  program of the system. One that stays open is ended only after a yes within two minutes, and never in read-only mode.
+- Esc, "stop" or a newer request ends what is under way: nothing more is opened, closed or changed for it, and a
+  helper that runs for it is ended. A force close runs only until such a stop.
+- Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsWords`,
+  held to the same cases by a test), and a request to read a file anywhere on a drive or at the root.
 
 ## Dependencies
 

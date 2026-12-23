@@ -61,9 +61,15 @@ pub struct AppMatch {
 }
 
 #[derive(Debug, Deserialize)]
-struct Alias {
+pub(crate) struct Alias {
+    display: String,
     phrases: Vec<String>,
-    names: Vec<String>,
+    pub(crate) names: Vec<String>,
+    #[serde(default)]
+    pub(crate) processes: Vec<String>,
+    /// A folder or place that Explorer shows.
+    #[serde(default)]
+    pub(crate) place: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -179,7 +185,7 @@ pub fn query_variants(raw: &str) -> Vec<String> {
 }
 
 /// Aliases whose spoken phrase is the variant, or nearly (for phrases of 5+ letters); true when exactly.
-fn match_aliases(variants: &[String]) -> Vec<(&'static Alias, bool)> {
+pub(crate) fn match_aliases(variants: &[String]) -> Vec<(&'static Alias, bool)> {
     ALIASES
         .iter()
         .filter_map(|alias| {
@@ -199,6 +205,28 @@ fn match_aliases(variants: &[String]) -> Vec<(&'static Alias, bool)> {
             best.map(|exact| (alias, exact))
         })
         .collect()
+}
+
+/// The name of an app as it is said back: "vs code" -> "Visual Studio Code", "foo bar" -> "Foo Bar".
+pub fn display_name(query: &str) -> String {
+    let variants = query_variants(query);
+    if let Some((alias, _)) = match_aliases(&variants).first() {
+        return alias.display.clone();
+    }
+    let Some(first) = variants.first() else {
+        return query.trim().to_string();
+    };
+    first
+        .split(' ')
+        .map(|word| {
+            let mut letters = word.chars();
+            letters
+                .next()
+                .map(|c| c.to_uppercase().chain(letters).collect::<String>())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Whether the name is one that an app of the alias table is called by, or nearly.

@@ -16,9 +16,12 @@ const out = join(here, '..', 'crates', 'beekeeper-core', 'generated');
 mkdirSync(out, { recursive: true });
 for (const [name, value] of Object.entries(module.default)) {
   // Thousands of cases, one a line.
+  const lines = (cases) => `[\n${cases.map((c) => JSON.stringify(c)).join(',\n')}\n]`;
   const text =
     name === 'command-cases'
-      ? `{"now":${value.now},"cases":[\n${value.cases.map((c) => JSON.stringify(c)).join(',\n')}\n]}`
-      : JSON.stringify(value, null, 2);
+      ? `{"now":${value.now},"cases":${lines(value.cases)}}`
+      : name === 'keeps-cases'
+        ? lines(value)
+        : JSON.stringify(value, null, 2);
   writeFileSync(join(out, `${name}.json`), `${text}\n`);
 }

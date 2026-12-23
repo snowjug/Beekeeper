@@ -23,6 +23,8 @@ describe('youtube matching', () => {
     ['show me cat videos on youtube', 'cat videos'],
     ['stream the news from youtube', 'news'],
     ['Hey Beekeeper, play Despacito on YouTube please', 'despacito'],
+    ['open youtube and search for cats', 'cats'],
+    ['go to youtube and play despacito', 'despacito'],
   ])('"%s" searches YouTube for "%s"', (text, query) => {
     expect(slotsOf(youtubeCommand, text)).toEqual({ query });
     expect(scoreOf(youtubeCommand, text)).toBe(0.95);
@@ -38,6 +40,8 @@ describe('youtube matching', () => {
     'search youtube',
     'what is youtube',
     'watch tv',
+    'open youtube and search for cats and email them to sam',
+    'open youtube and play despacito. save it',
   ])('does not claim "%s"', (text) => {
     expect(match(youtubeCommand, text)).toBeNull();
   });

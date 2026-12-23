@@ -246,7 +246,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         gate: {
           kind: 'system.inspect',
           summary: 'Test whether this PC reaches the internet',
-          detail: `This PC asks its router to answer, looks up the name of ${INTERNET_CHECK_HOST} and fetches a small page from it. Nothing of yours is sent.`,
+          detail: `Checks your router and ${INTERNET_CHECK_HOST}. Nothing of yours is sent.`,
           audit: 'Test the internet connection of this PC',
         },
         observationChars: 4000,
@@ -412,7 +412,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
               gate: {
                 kind: 'file.write',
                 summary: 'Save a diagnostic report in your Documents folder',
-                detail: `Documents\\Beekeeper\\Reports\\${name} (with a number after it when one of that name is there): what was checked for this request, with names of programs and services of this PC.${elsewhere}`,
+                detail: `Documents\\Beekeeper\\Reports\\${name}: what was checked, with names of programs and services of this PC.${elsewhere}`,
                 detailIsWhole: true,
                 audit: 'Save a diagnostic report',
                 target: { path: win32.join(folder, name) },

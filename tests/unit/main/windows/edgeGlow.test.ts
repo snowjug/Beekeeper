@@ -9,12 +9,14 @@ vi.mock('electron', () => ({ nativeTheme: { shouldUseDarkColors: false } }));
 
 const { EdgeGlowController } = await import('@main/windows/edgeGlow');
 
-const display = { bounds: { x: 0, y: 0, width: 800, height: 600 } } as Display;
+const display = { id: 1, bounds: { x: 0, y: 0, width: 800, height: 600 } } as Display;
 
 function setup() {
   let visible = false;
+  let at: unknown = null;
+  const placed = vi.fn((bounds: unknown) => (at = bounds));
   const win = {
-    setBounds: vi.fn(),
+    setBounds: placed,
     setIgnoreMouseEvents: vi.fn(),
     setAlwaysOnTop: vi.fn(),
     showInactive: () => (visible = true),
@@ -24,7 +26,7 @@ function setup() {
   };
   const windows = { ensure: () => win, get: () => win, send: vi.fn() };
   const glow = new EdgeGlowController(windows as unknown as WindowManager);
-  return { glow, visible: () => visible };
+  return { glow, visible: () => visible, bounds: () => at, placed };
 }
 
 describe('the glow put aside for a picture of the screen', () => {
@@ -63,6 +65,26 @@ describe('the glow put aside for a picture of the screen', () => {
 
     glow.resume();
     expect(visible()).toBe(true);
+  });
+
+  it('follows the bar to another screen, also after a picture, only while it is on and not where it already is', () => {
+    const { glow, visible, bounds, placed } = setup();
+    const other = { id: 2, bounds: { x: 800, y: 0, width: 800, height: 600 } } as Display;
+    glow.follow(other);
+    expect(visible()).toBe(false);
+
+    glow.show(display);
+    placed.mockClear();
+    glow.follow(display);
+    expect(placed).not.toHaveBeenCalled();
+    glow.follow(other);
+    expect(bounds()).toEqual(other.bounds);
+
+    glow.suspend();
+    glow.follow(display);
+    expect(visible()).toBe(false);
+    glow.resume();
+    expect(bounds()).toEqual(display.bounds);
   });
 
   it('does not come back after it was taken away for good, as when the microphone is switched off', () => {
