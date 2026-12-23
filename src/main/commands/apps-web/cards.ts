@@ -59,25 +59,36 @@ const STEP_VERBS = String.raw`open|copy|send|e-?mail|save|tell|show|read|downloa
 const MORE_VERBS = String.raw`close|quit|exit|kill|launch|start|run|play|pause|stop|set|turn|mute|unmute|take|lock|remind|add|make|create|write|delete|remove|move|attach|share|print|upload|post|translate|go|switch|check|minimi[sz]e|maximi[sz]e`;
 /** Something of the PC, a timer however long it is said to be, or a thing of theirs. */
 const COMMAND_OBJECT = String.raw`(?:(?:up|down|on|off)\s+)?(?:(?:(?:the|my|a|an)\s+)?(?:chrome|edge|firefox|browser|notepad|calculator|spotify|word|excel|settings|volume|brightness|sound|music|timer|alarm|reminder|note|screenshot|pc|computer|window|app|tab|bluetooth|wi-?fi|lights?)|(?:[\w-]+\s+){0,4}?(?:timer|alarm|reminder|stopwatch)|(?:my|our)\s+(?:[\w-]+\s+){0,2}(?:notes?|documents?|docs?|files?|photos?|pictures?|pdfs?|downloads?|desktop|folders?|e-?mails?|mail|screenshots?|clipboard|history|videos?|music|contacts|calendar))\b`;
+/** "and" within a pair that is asked about ("open and close", "how to start and stop") starts no step. */
+const NOT_A_PAIR = String.raw`(?<!\bopen(?:s|ing)?(?:\s+\w+)?\s)(?<!\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+\w+(?:\s+(?:up|down|on|off))?\s)`;
 /**
- * Closing or silencing anything, and "remind me", are another step ("… and close discord"): not where the words go on what is searched for ("close to", "open and close", "how to quit
- * smoking", "close contacts", "songs that remind me of summer").
+ * Closing or silencing anything, and "remind me", are another step ("… and close discord"): not where the words go on what is searched for ("close to", "how to quit smoking",
+ * "close contacts", "songs that remind me of summer").
  */
-const ALWAYS_A_STEP = String.raw`(?<!\bopen(?:s|ing)?(?:\s+\w+)?\s)\band\s+(?:(?:then|please)\s+)?(?:remind\s+me(?!\s+of\b)\b|(?<!\b(?:how\s+(?:to|do\s+(?:i|you))|tips\s+(?:to|for)|ways?\s+to)\s+(?:close|quit|exit|kill|mute|unmute)\b[^.?!]*)(?:close|quit|exit|kill|mute|unmute)\s+(?!(?:to|by|enough|together|up|down|early|late|smoking|drinking|vaping|signs?|strateg\w*|interviews?|polls?|routes?|doors?|contacts?|friends?|family|calls?|range|matches|encounters?|combat|ties|relationships?|proximity)\b)\S)`;
+const ALWAYS_A_STEP = String.raw`${NOT_A_PAIR}\band\s+(?:(?:then|please)\s+)?(?:remind\s+me(?!\s+of\b)\b|(?<!\b(?:how\s+(?:to|do\s+(?:i|you))|tips\s+(?:to|for)|ways?\s+to)\s+(?:close|quit|exit|kill|mute|unmute)\b[^.?!]*)(?:close|quit|exit|kill|mute|unmute)\s+(?!(?:to|by|enough|together|up|down|early|late|smoking|drinking|vaping|signs?|strateg\w*|interviews?|polls?|routes?|doors?|contacts?|friends?|family|calls?|range|matches|encounters?|combat|ties|relationships?|proximity)\b)\S)`;
 /** A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome", "… cats. save it") is not only a search. */
 const MORE_STEPS = new RegExp(
-  String.raw`(?:\bthen\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:${STEP_VERBS}|${MORE_VERBS})\b|\band\s+(?:(?:then|please)\s+)?(?:(?:${STEP_VERBS})\b|(?:${MORE_VERBS})\s+(?:it\b|${COMMAND_OBJECT}))|${ALWAYS_A_STEP}`,
+  String.raw`(?:\bthen\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:${STEP_VERBS}|${MORE_VERBS})\b|${NOT_A_PAIR}\band\s+(?:(?:then|please)\s+)?(?:(?:${STEP_VERBS})\b|(?:${MORE_VERBS})\s+(?:it\b|${COMMAND_OBJECT}))|${ALWAYS_A_STEP}`,
 );
 /** Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"'). */
 export const goesOn = (words: string): boolean => MORE_STEPS.test(maskQuotes(words));
 
-/** The words up to the step that they go on to, and that step ("search for cats" and "close discord"), or null when they go on to none. */
-export function splitStep(words: string): { head: string; step: string } | null {
-  const found = MORE_STEPS.exec(maskQuotes(words));
+const STEP_AT = new RegExp(MORE_STEPS.source, 'i');
+
+/**
+ * The words up to the step that they go on to, and that step ("search for cats" and "close discord"), both as they were written (an address and a note keep their capitals), and whether only
+ * "and" leads to it (no "then", no mark); null when they go on to none.
+ */
+export function splitStep(words: string): { head: string; step: string; bare: boolean } | null {
+  const straight = words.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019\u201b]/g, "'");
+  const found = STEP_AT.exec(maskQuotes(straight));
   if (found === null) return null;
-  const head = words.slice(0, found.index).replace(/[\s,;.?!]+(?:(?:and|then|please)\b\s*)*$/, '');
-  const step = words.slice(found.index).replace(/^[\s,;.?!]*(?:(?:and|then|please)\b\s*)*/, '');
-  return head === '' || step === '' ? null : { head, step };
+  const head = words.slice(0, found.index).replace(/[\s,;.?!]+(?:(?:and|then|please)\b\s*)*$/i, '');
+  const step = words.slice(found.index).replace(/^[\s,;.?!]*(?:(?:and|then|please)\b\s*)*/i, '');
+  const between = words.slice(head.length, words.length - step.length);
+  return head === '' || step === ''
+    ? null
+    : { head, step, bare: !/\bthen\b|[.?!;]/i.test(between) };
 }
 
 /**

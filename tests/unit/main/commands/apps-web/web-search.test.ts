@@ -61,6 +61,11 @@ describe('web-search matching', () => {
       'google',
       'songs and remind me of summer',
     ],
+    [
+      'open google and search for how to open and close notepad',
+      'google',
+      'how to open and close notepad',
+    ],
   ])('"%s" searches %s for "%s"', (text, engine, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query });
   });

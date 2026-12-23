@@ -141,16 +141,33 @@ const SURE_MATCH = 0.9;
 /** The commands that only search the web, which a step said after them does not belong to. */
 const SEARCHES_THE_WEB: ReadonlySet<string> = new Set(['web-search', 'youtube']);
 /** Words of a step that speak of what a search found ("and email them to sam"): the search and that step are then one request. */
-const OF_WHAT_WAS_FOUND = /\b(?:it|them|those|these|the\s+results?)\b/;
+const OF_WHAT_WAS_FOUND = /\b(?:it|them|those|these|the\s+results?)\b/i;
+/** A search of how something is done. */
+const HOW_TO = /\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b/i;
 /** From this score an installed app is the one that was named (as the command that opens one takes it). */
 const APP_MATCH = 0.75;
+/** A program's name without spaces, marks and case: "Acme Tool" runs as "acmetool". */
+const bare = (name: string): string => name.toLowerCase().replace(/[\s._-]+/g, '');
 
-/** "close discord" after a search: a command of an installed app is meant, though the app is not one whose name the command knows. */
+/** A look in the notes, which "search for … and take a note …" is taken for. */
+const looksInNotes = ({ command, slots }: ParsedIntent): boolean =>
+  command.id === 'notes' && (slots as { action?: unknown }).action === 'list';
+
+/** "close discord" after a search: a command of an app that runs or is installed is meant, though it is not one whose name the command knows. */
 async function namesAnApp({ command, slots }: ParsedIntent, context: RunContext): Promise<boolean> {
   if (command.id !== 'close-app' && command.id !== 'open-app') return false;
   const { query } = slots as { query?: unknown };
   if (typeof query !== 'string') return false;
-  const [best] = await context.services.system.findApps(query, 1).catch(() => []);
+  const { system } = context.services;
+  // A program that runs can be closed, listed in the Start menu or not, but only by its own name.
+  if (command.id === 'close-app') {
+    const running = await system.findOpenApps(query, context.signal).then(
+      ({ processes }) => processes.some((one) => bare(one.name) === bare(query)),
+      () => false,
+    );
+    if (running) return true;
+  }
+  const [best] = await system.findApps(query, 1).catch(() => []);
   return best !== undefined && best.score >= APP_MATCH;
 }
 
@@ -648,8 +665,6 @@ export class AssistantService {
       // Looked up only for a step that is not sure: nothing else waits before a command runs ("stop" counts the answer it ends).
       if (two !== null && two.step.score < SURE_MATCH && !(await namesAnApp(two.step, context)))
         two = null;
-      // The turn is the search's: what is remembered and written is what it was.
-      if (two !== null) intent = two.search;
       result =
         asked ??
         (two !== null
@@ -658,6 +673,8 @@ export class AssistantService {
             ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
               (await runIntent(intent, context)))
             : await this.fallback(text, context, settings, generation, source === 'voice', woken));
+      // The turn is the step's: it may have asked a question ("delete all notes?"), and what it did (a note) may be for this PC alone.
+      if (two !== null) intent = two.step;
     } finally {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;
@@ -831,9 +848,13 @@ export class AssistantService {
     context: RunContext,
     heard: boolean,
   ): { search: ParsedIntent; step: ParsedIntent } | null {
-    if (intent !== null && !SEARCHES_THE_WEB.has(intent.command.id)) return null;
-    const split = splitStep(normalizeInput(words).text);
-    if (split === null || OF_WHAT_WAS_FOUND.test(split.step) || keepsSaid(text)) return null;
+    // A search, and then a step; "search … take a note …" is read as a look in the notes too, and is such a sentence.
+    if (intent !== null && !SEARCHES_THE_WEB.has(intent.command.id) && !looksInNotes(intent))
+      return null;
+    const split = splitStep(words);
+    // "how to set a timer and lock my computer" is one question: a how-to does nothing that only "and" leads to.
+    if (split === null || (split.bare && HOW_TO.test(split.head))) return null;
+    if (OF_WHAT_WAS_FOUND.test(split.step) || keepsSaid(text)) return null;
     if (intent === null && (this.deps.queen?.takes(text) ?? false)) return null;
     const parse = (part: string) =>
       this.deps.engine.parse(part, { now: context.now, turns: context.turns, heard });
@@ -1144,7 +1165,7 @@ export class AssistantService {
    * the words are no search that goes on to more.
    */
   private async searchOnly(text: string, context: RunContext): Promise<CommandResult | null> {
-    const split = splitStep(normalizeInput(text).text);
+    const split = splitStep(text);
     if (split === null) return null;
     const search = this.deps.engine.parse(split.head, { now: context.now, turns: this.turns });
     if (search === null || !SEARCHES_THE_WEB.has(search.command.id)) return null;

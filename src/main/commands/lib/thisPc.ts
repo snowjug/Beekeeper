@@ -342,7 +342,7 @@ const MY_OBJECT = String.raw`(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${WORDS_B
  * folder and …", "a summary of my clipboard history").
  */
 const MY_CONTENT = new RegExp(
-  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of)\s+${MY_OBJECT}\b`,
+  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of|share|e-?mail|send|upload|post|attach|forward)\s+(?:(?:a\s+copy|all)\s+of\s+)?${MY_OBJECT}\b`,
 );
 /**
  * Where another request may follow a web search: a mark, a joiner ("as well as", "&"), or a verb of its own with its object ("… print the contract", "… email me the plan"; "how to print the
@@ -375,14 +375,14 @@ function partsAsked(clause: string) {
 }
 
 /**
- * A search or a video, a browser or YouTube opened first or not ("open youtube and play …", "youtube for …"): what is asked after it is read as after "search google for". The words that name
- * the web first themselves (`WEB_FIRST`) are read by `partsAsked`.
+ * A search or a video, a browser or YouTube opened first or not ("open youtube and play …", "open google. search for …", "youtube for …"): what is asked after it is read as after "search
+ * google for". The words that name the web first themselves (`WEB_FIRST`) are read by `partsAsked`.
  */
 const SEARCH_LEAD =
-  /^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|you\s?tube|(?:(?:the|my)\s+)?browser)\s+(?:(?:and\s+(?:then\s+)?|then\s+))?)*(?=(?:search|google|bing|look\s?up|find|youtube|play|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)/;
+  /^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|you\s?tube|(?:(?:the|my)\s+)?browser)(?:\s*[,.;]+\s*(?:(?:and|then)\s+)*|\s+(?:and\s+(?:then\s+)?|then\s+)?))*(?=(?:search|google|bing|look\s?up|find|youtube|play|listen|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)/;
 /** The words of such a lead up to what is looked for. */
 const LEAD_VERB =
-  /^(?:search|google|bing|look\s?up|find|youtube|play|watch|put\s+on|stream|show(?:\s+me)?)(?:\s+(?:for|about))?\s+/;
+  /^(?:search|google|bing|look\s?up|find|youtube|play|listen(?:\s+to)?|watch|put\s+on|stream|show(?:\s+me)?)(?:\s+(?:for|about))?\s+/;
 
 /** Whether such a search goes on to a thing of theirs ("… for cats and share my documents"), a search that asks how aside. */
 function goesOnToMine(plain: string): boolean {
@@ -502,7 +502,7 @@ const NOT_ABOUT = String.raw`(?<!\babout\s+(?:(?:the|a|an)\s+)?['"]?)`;
 const READ_A_FILE = [
   String.raw`\b(?:${OPENERS}|${READS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?${ANY_PATH}`,
   String.raw`(?:${STARTS}(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get)|\b(?:what(?:'?s|\s+is)\s+in(?:side)?|contents\s+of))\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}`,
-  String.raw`\bhow\s+(?:do|can|could|should|would)\s+(?:i|you|we)\s+(?:${OPENERS}|${READS}|${FILE_VERBS})\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}(?<!\b(?:to|into)\s+['"]?)${ANY_PATH}`,
+  String.raw`\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|get)\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}(?<!\b(?:copy|move|save|add|put|install|export|download|get|go)\b[^\\/]*?\s(?:to|into)\s+['"]?)${ANY_PATH}`,
   String.raw`\bwhat(?:\s+(?:does|do|is)|'s)\s+(?:(?:the|this|that|my)\s+)?(?:[\w-]+\s+)?(?:file|document)\s+(?:at|in)\s+['"]?${ANY_PATH}`,
   String.raw`\bwhat\s+(?:does|do)\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}(?=.*\b(?:say|says|contain|contains)\b)`,
   String.raw`\b(?:what|which|who|when|how\s+(?:many|much))\b(?:(?!why)(?:[^,;:!?.]|\.(?=\S))){0,120}?\s(?:in|inside|from)\s+['"]?${ANY_PATH}`,
@@ -741,6 +741,7 @@ function saysMoreThanOutput(message: string): boolean {
   const unquoted = beside.replace(QUOTED_IN_MESSAGE, ' ');
   return (
     runsOn(message) ||
+    joinsARequest(message) ||
     MY_PATHS.test(beside) ||
     ASKS_IN_MESSAGE.test(unquoted) ||
     THEIRS_BESIDE.test(unquoted) ||
@@ -759,7 +760,7 @@ function recordsOf(text: string): RegExpExecArray[] {
   return [
     ...[...text.matchAll(MESSAGES)].filter(([found]) => !saysMoreThanOutput(found)),
     ...[...text.matchAll(DIAGNOSTIC_SPANS)].filter(
-      ([found]) => !namesASecondPath(found) && !runsOn(found),
+      ([found]) => !namesASecondPath(found) && !runsOn(found) && !joinsARequest(found),
     ),
   ];
 }
@@ -812,14 +813,23 @@ const NAMES_MINE = new RegExp(
 /** A folder's name between two separators of a path is a name, and asks nothing. */
 const FOLDER_NAMES = /(?<=[\\/])[^\\/"'()<>|?*:;]+(?=[\\/])/g;
 
-/** A literal that goes on to ask something of theirs ("…\x and email my documents to sam") is more than a path. */
+/** A literal that goes on to ask something of theirs ("…\x and email my documents to sam", "… your documents") is more than a path. */
 const JOINS_MINE = new RegExp(
-  String.raw`(?:\s(?:and|then|also|but|so)\s+|[;,?!]\s*|\s(?:${ACTS}|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+){0,5}?(?:my|our)\b`,
+  String.raw`(?:\s(?:and|then|also|but|so)\s+|[;,?!]\s*|\s(?:${ACTS}|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+)*?(?:my|our|your)\b`,
 );
+/** What a literal holds, without its quotes, its prefix and a label. */
+const insideOf = (literal: string): string =>
+  literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
+/** Whether a quoted path of a record runs on into a request of theirs: the words are then the user's, not the program's. */
+const joinsARequest = (record: string): boolean =>
+  [...record.matchAll(LITERALS)].some(([literal]) => {
+    const inside = insideOf(literal);
+    return ROOTED.test(inside) && JOINS_MINE.test(inside);
+  });
 
 /** A literal that a program quotes as one rooted path and no more: its names are the disk's, whatever they say ("…\backup my notes"). */
 function isOnePath(literal: string): boolean {
-  const inside = literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
+  const inside = insideOf(literal);
   return ROOTED.test(inside) && !JOINS_MINE.test(inside) && !runsOn(literal);
 }
 
