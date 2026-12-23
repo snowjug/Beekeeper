@@ -58,9 +58,14 @@ interface PreparedText {
   value: number | null;
 }
 
+/** "set volume two thirty": "to" as it is often heard, before the number of the level. */
+const HEARD_TO =
+  /\b(volume|sound|brightness|level)\s+(?:two|too)\s+(?=(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|(?:a|one)\s+hundred|hundred|\d+)\b)/g;
+
 /** Replaces the one number in the text by "#" ("volume to fifty percent" -> "volume to # percent"). */
 function prepare(text: string): PreparedText | null {
   const tokens = text
+    .replace(HEARD_TO, '$1 to ')
     .replace(/(\d)\s*%/g, '$1 percent')
     .replace(/%/g, ' percent ')
     .split(/\s+/)
