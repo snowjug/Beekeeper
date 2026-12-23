@@ -352,7 +352,7 @@ describe('flattenToPng', () => {
     ) {
       const made = recorder(this);
       canvases.push({ size: [this.width, this.height], log: made.log });
-      return made.context as never;
+      return made.context;
     });
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) =>
       done({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) } as Blob),

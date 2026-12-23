@@ -718,7 +718,7 @@ describe('opening a saved file', () => {
 
 describe('scroll capture', () => {
   const LONG = makePng(1920, 5000);
-  const long: ScrollOutcome = {
+  const long: Extract<ScrollOutcome, { status: 'ok' }> = {
     status: 'ok',
     png: LONG,
     width: 1920,
@@ -822,6 +822,27 @@ describe('scroll capture', () => {
       // The preview closes by itself again, as before the scrolling.
       await vi.advanceTimersByTimeAsync(5000);
       expect(windows.cancels).toEqual(['api']);
+    }
+  });
+
+  it('says that the long picture is not the whole page where something else ended it', async () => {
+    for (const [end, result] of [
+      ['lost', { ok: true, message: 'Not the whole page' }],
+      ['covered', { ok: true, message: 'Not the whole page' }],
+      ['refused', { ok: true, message: 'Not the whole page' }],
+      ['limit', { ok: true, message: 'Not the whole page' }],
+      ['mouse', { ok: true }],
+      ['stopped', { ok: true }],
+    ] as const) {
+      const { call, run } = pending();
+      const { controller, windows } = setup(studioSettings(), scrolls(run));
+      await open(controller);
+      const scrolling = controller.scrollCapture('session-1');
+      await vi.advanceTimersByTimeAsync(100);
+      call.finish({ ...long, status: 'ok', end });
+      await vi.advanceTimersByTimeAsync(10);
+      await expect(scrolling).resolves.toEqual(result);
+      expect(windows.sessions[1]).toMatchObject({ height: 5000 });
     }
   });
 

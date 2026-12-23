@@ -19,13 +19,15 @@ import { shapeOp, strokeOp, textOp, toTextSize, type ShapeTool } from './edit/to
 import type { EditOp, EditState, EditTool, NewOp } from './edit/types';
 import { EditorFooter, EditorTools } from './EditorPanels';
 import { FrameShell } from './FrameShell';
-import { fitImage } from './layout';
+import { fitImage, fitTall, isTall, SCROLLBAR } from './layout';
 
 const HANDLE_TOLERANCE_CSS = 14;
 const ERASER_TOLERANCE_CSS = 8;
 const STROKE_MIN_DISTANCE_CSS = 1.5;
 const RESERVE_TOP = 176;
 const RESERVE_BOTTOM = 100;
+/** Chromium draws no canvas higher than this many of its own pixels on every PC. */
+const MAX_CANVAS_HEIGHT = 16_384;
 
 type Drag =
   | { kind: 'stroke'; tool: 'pen' | 'highlighter'; points: Point[] }
@@ -70,7 +72,6 @@ export function EditorStage({ image, size, initial }: EditorStageProps) {
   const [textBox, setTextBox] = useState<{ at: Point; value: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const surface = useRef<HTMLDivElement>(null);
   const textArea = useRef<HTMLTextAreaElement>(null);
   const drag = useRef<Drag | null>(null);
   const latest = useRef({ editor, confirming });
@@ -80,12 +81,16 @@ export function EditorStage({ image, size, initial }: EditorStageProps) {
   const cropping = editor.tool === 'crop';
   const full = useMemo(() => fullCrop(size), [size]);
   const view = cropping ? full : (edit.crop ?? full);
-  const fit = fitImage(view, viewport, {
+  const layout = {
     reserveTop: RESERVE_TOP,
     reserveBottom: RESERVE_BOTTOM,
     scaleFactor: session?.scaleFactor ?? 1,
-  });
+  };
+  // A long picture is worked on at a width that can be read, scrolled in, as it is shown.
+  const tall = isTall(view, viewport, layout);
+  const fit = tall ? fitTall(view, viewport, layout) : fitImage(view, viewport, layout);
   const cssScale = fit.width / view.width;
+  const drawnHeight = tall ? view.height * cssScale : fit.height;
   const crop = cropDraft ?? edit.crop ?? full;
 
   // Paint the picture, its shapes and the shape being drawn.
@@ -93,13 +98,13 @@ export function EditorStage({ image, size, initial }: EditorStageProps) {
     const element = canvas.current;
     const context = element?.getContext('2d');
     if (!element || !context) return;
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = Math.min(window.devicePixelRatio || 1, MAX_CANVAS_HEIGHT / drawnHeight);
     element.width = Math.max(1, Math.round(fit.width * ratio));
-    element.height = Math.max(1, Math.round(fit.height * ratio));
+    element.height = Math.max(1, Math.round(drawnHeight * ratio));
     context.clearRect(0, 0, element.width, element.height);
     const shown: EditOp[] = draft ? [...edit.ops, { ...draft, id: 0 }] : [...edit.ops];
     paintEdit(context, image, { ops: shown, crop: null }, view, (fit.width * ratio) / view.width);
-  }, [image, edit.ops, draft, view, fit.width, fit.height]);
+  }, [image, edit.ops, draft, view, fit.width, drawnHeight]);
 
   // A different tool starts from a clean slate.
   useEffect(() => {
@@ -146,9 +151,9 @@ export function EditorStage({ image, size, initial }: EditorStageProps) {
   }, [textOpen]);
 
   const toImage = (event: { clientX: number; clientY: number }): Point => {
-    const box = surface.current?.getBoundingClientRect();
+    const box = canvas.current?.getBoundingClientRect();
     const width = box && box.width > 0 ? box.width : fit.width;
-    const height = box && box.height > 0 ? box.height : fit.height;
+    const height = box && box.height > 0 ? box.height : drawnHeight;
     return {
       x: view.x + ((event.clientX - (box?.left ?? 0)) / width) * view.width,
       y: view.y + ((event.clientY - (box?.top ?? 0)) / height) * view.height,
@@ -287,6 +292,30 @@ export function EditorStage({ image, size, initial }: EditorStageProps) {
 
   const textSize = toTextSize(editor.style.width, cssScale) * cssScale;
 
+  // Cropping a picture that is shown whole: outside its rounded clip, so that the corners can be taken hold of.
+  const reaching = cropping && !tall;
+  const pointerSurface = (
+    <div
+      data-testid="editor-surface"
+      data-tool={editor.tool}
+      className="absolute touch-none"
+      style={{ cursor, inset: reaching ? -HANDLE_TOLERANCE_CSS : 0 }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={() => finishDrag(true)}
+      onPointerCancel={() => finishDrag(false)}
+    />
+  );
+  const handles = cropping ? (
+    <CropHandles
+      crop={crop}
+      view={view}
+      cssScale={cssScale}
+      width={fit.width}
+      height={drawnHeight}
+    />
+  ) : null;
+
   return (
     <div
       className="flex h-full flex-col items-center justify-center gap-4 px-6"
@@ -294,75 +323,73 @@ export function EditorStage({ image, size, initial }: EditorStageProps) {
     >
       <EditorTools state={editor} dispatch={dispatch} size={size} />
       <FrameShell
-        width={fit.width}
+        width={tall ? fit.width + SCROLLBAR : fit.width}
         height={fit.height}
         glow={session?.glowFrame ?? false}
         overlay={
-          cropping ? (
-            <CropHandles
-              crop={crop}
-              view={view}
-              cssScale={cssScale}
-              width={fit.width}
-              height={fit.height}
-            />
-          ) : null
+          tall ? null : (
+            <>
+              {handles}
+              {reaching ? <div className="absolute inset-0">{pointerSurface}</div> : null}
+            </>
+          )
         }
       >
-        <canvas
-          ref={canvas}
-          role="img"
-          aria-label="The screenshot you are editing"
-          className="absolute inset-0 h-full w-full"
-          data-testid="editor-canvas"
-        />
-        {cropping ? (
-          <CropOverlay
-            crop={crop}
-            view={view}
-            cssScale={cssScale}
-            width={fit.width}
-            height={fit.height}
-          />
-        ) : null}
         <div
-          ref={surface}
-          data-testid="editor-surface"
-          data-tool={editor.tool}
-          className="absolute inset-0 touch-none"
-          style={{ cursor }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={() => finishDrag(true)}
-          onPointerCancel={() => finishDrag(false)}
-        />
-        {textBox ? (
-          <textarea
-            ref={textArea}
-            aria-label="Text to add"
-            data-testid="editor-text-input"
-            rows={1}
-            value={textBox.value}
-            className="absolute min-w-[120px] resize-none overflow-hidden rounded-md border border-dashed border-white/80 bg-black/20 p-1 leading-[1.25] font-semibold outline-none"
-            style={{
-              left: (textBox.at.x - view.x) * cssScale,
-              top: (textBox.at.y - view.y) * cssScale,
-              fontSize: textSize,
-              color: editor.style.color,
-            }}
-            onChange={(event) => setTextBox({ ...textBox, value: event.target.value })}
-            onBlur={commitText}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.stopPropagation();
-                setTextBox(null);
-              } else if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                commitText();
-              }
-            }}
-          />
-        ) : null}
+          className={tall ? 'h-full w-full overflow-x-hidden overflow-y-scroll' : 'h-full w-full'}
+          data-testid={tall ? 'editor-tall' : undefined}
+        >
+          <div
+            className="relative"
+            style={tall ? { width: fit.width, height: drawnHeight } : { height: '100%' }}
+          >
+            <canvas
+              ref={canvas}
+              role="img"
+              aria-label="The screenshot you are editing"
+              className="absolute inset-0 h-full w-full"
+              data-testid="editor-canvas"
+            />
+            {cropping ? (
+              <CropOverlay
+                crop={crop}
+                view={view}
+                cssScale={cssScale}
+                width={fit.width}
+                height={drawnHeight}
+              />
+            ) : null}
+            {tall ? handles : null}
+            {reaching ? null : pointerSurface}
+            {textBox ? (
+              <textarea
+                ref={textArea}
+                aria-label="Text to add"
+                data-testid="editor-text-input"
+                rows={1}
+                value={textBox.value}
+                className="absolute min-w-[120px] resize-none overflow-hidden rounded-md border border-dashed border-white/80 bg-black/20 p-1 leading-[1.25] font-semibold outline-none"
+                style={{
+                  left: (textBox.at.x - view.x) * cssScale,
+                  top: (textBox.at.y - view.y) * cssScale,
+                  fontSize: textSize,
+                  color: editor.style.color,
+                }}
+                onChange={(event) => setTextBox({ ...textBox, value: event.target.value })}
+                onBlur={commitText}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    setTextBox(null);
+                  } else if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    commitText();
+                  }
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
       </FrameShell>
       <EditorFooter
         state={editor}
