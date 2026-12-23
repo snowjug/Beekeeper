@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="28" viewBox="0 0 880 28" fill="none" aria-hidden="true">
+  <style>
+    .a { transform: translateX(272px); }
+    .b { transform: translateX(826px); }
+    .ping { opacity: 0; }
+    .ping, .core, .halo { transform-box: fill-box; transform-origin: center; }
+    @media (prefers-reduced-motion: no-preference) {
+      .a { animation: sweep-a 8s linear infinite; }
+      .b { animation: sweep-b 11s linear -4s infinite; }
+      .ping { animation: ping 3.4s ease-out infinite; }
+      .core { animation: breathe 3.4s ease-in-out infinite; }
+      .halo { animation: glow 3.4s ease-in-out infinite; }
+    }
+    @keyframes sweep-a { from { transform: translateX(-24px); } to { transform: translateX(910px); } }
+    @keyframes sweep-b { from { transform: translateX(906px); } to { transform: translateX(-30px); } }
+    @keyframes ping { 0% { opacity: .65; transform: scale(1); } 100% { opacity: 0; transform: scale(2.25); } }
+    @keyframes breathe { 0%, 100% { opacity: .75; transform: scale(.78); } 50% { opacity: 1; transform: scale(1.18); } }
+    @keyframes glow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+  </style>
+  <defs>
+    <clipPath id="pill"><rect width="880" height="28" rx="14"/></clipPath>
+    <linearGradient id="hair-l" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#E4AE43" stop-opacity="0"/>
+      <stop offset=".4" stop-color="#E4AE43" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#E4AE43" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="hair-r" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#E4AE43" stop-opacity="0"/>
+      <stop offset=".4" stop-color="#E4AE43" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#E4AE43" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="tail-a" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#E4AE43" stop-opacity="0"/>
+      <stop offset="1" stop-color="#FFD369"/>
+    </linearGradient>
+    <linearGradient id="tail-b" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7DE3F2"/>
+      <stop offset="1" stop-color="#00BCD4" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop offset="0" stop-color="#7C4DFF" stop-opacity=".34"/>
+      <stop offset=".55" stop-color="#E4AE43" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#E4AE43" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x=".5" y=".5" width="879" height="27" rx="13.5" fill="#0C0C0E" stroke="#E4AE43" stroke-opacity=".12"/>
+
+  <g clip-path="url(#pill)">
+    <rect x="22" y="13.5" width="407" height="1" fill="url(#hair-l)"/>
+    <rect x="451" y="13.5" width="407" height="1" fill="url(#hair-r)"/>
+    <circle cx="15" cy="14" r="1.5" fill="#E4AE43" fill-opacity=".4"/>
+    <circle cx="865" cy="14" r="1.5" fill="#E4AE43" fill-opacity=".4"/>
+
+    <g class="a">
+      <rect x="-64" y="10" width="64" height="8" rx="4" fill="url(#tail-a)" opacity=".16"/>
+      <rect x="-96" y="13" width="96" height="2" rx="1" fill="url(#tail-a)"/>
+      <rect x="-3" y="12.25" width="9" height="3.5" rx="1.75" fill="#FFF3D1"/>
+    </g>
+    <g class="b">
+      <rect x="0" y="10" width="64" height="8" rx="4" fill="url(#tail-b)" opacity=".16"/>
+      <rect x="0" y="13" width="96" height="2" rx="1" fill="url(#tail-b)"/>
+      <rect x="-6" y="12.25" width="9" height="3.5" rx="1.75" fill="#D6F8FD"/>
+    </g>
+
+    <!-- centre: a honeycomb cell -->
+    <g transform="translate(440 14)">
+      <circle class="halo" r="26" fill="url(#halo)"/>
+      <circle r="11.5" fill="#0C0C0E"/>
+      <circle class="ping" r="6" stroke="#E4AE43"/>
+      <polygon points="0,-7.2 6.2,-3.6 6.2,3.6 0,7.2 -6.2,3.6 -6.2,-3.6" fill="#1A1710" stroke="#E4AE43" stroke-width="1.25" stroke-linejoin="round"/>
+      <g class="core"><polygon points="0,-3 2.6,-1.5 2.6,1.5 0,3 -2.6,1.5 -2.6,-1.5" fill="#FFD369"/></g>
+    </g>
+  </g>
+</svg>

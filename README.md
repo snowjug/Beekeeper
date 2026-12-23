@@ -1,32 +1,107 @@
+<a id="readme-top"></a>
+
 <div align="center">
 
-<img src="docs/banner.png" alt="Beekeeper - a voice-first desktop assistant for Windows with a natural English and Hindi voice, Circle to Search, Capture Studio and dictation" width="100%">
+<img src="docs/assets/banner.svg" alt="Beekeeper: don't just use your computer, talk to it. A Windows-first, model-agnostic, self-learning AI desktop operator that sees, understands, acts, remembers and learns." width="100%">
 
-# Beekeeper
+<br>
 
-**A voice-first desktop assistant for Windows that understands Indian English and Hindi.**<br>
-Press a hotkey and talk, dictate into any app, circle anything on your screen, or capture it in a Samsung-style studio.
-Human-sounding voice, private by default, works offline.
+### Talk to it &nbsp;·&nbsp; circle anything &nbsp;·&nbsp; dictate anywhere &nbsp;→&nbsp; next: let it act, remember and learn
 
-[![CI](https://github.com/snowjug/Beekeeper/actions/workflows/ci.yml/badge.svg)](https://github.com/snowjug/Beekeeper/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/snowjug/Beekeeper?color=ffb300&label=release)](https://github.com/snowjug/Beekeeper/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078d4)
-![Electron](https://img.shields.io/badge/electron-45-47848f)
+**Don't just use your computer. Talk to it.**<br>
+A voice-first desktop assistant for Windows that understands Indian English and Hindi, answers in a human-sounding voice on your own PC and keeps everything local by default. **The Hive**, its next chapter, grows it into a model-agnostic, self-learning AI desktop operator.
 
-### [⬇ Download for Windows](https://github.com/snowjug/Beekeeper/releases/latest)
+<br>
 
-<sub>Installer (`Beekeeper-Setup-1.1.1.exe`) or portable (`Beekeeper-Portable-1.1.1.exe`) · 64-bit · unsigned, see [SmartScreen](#install)</sub>
+<a href="https://github.com/snowjug/Beekeeper/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/DOWNLOAD-FOR_WINDOWS-FFB300?style=for-the-badge&labelColor=242424"></a>
+<img alt="Status: 1.1.1 shipped" src="https://img.shields.io/badge/STATUS-1.1.1_SHIPPED-10B981?style=for-the-badge&labelColor=242424">
+<a href="#the-hive"><img alt="Next: The Hive" src="https://img.shields.io/badge/NEXT-THE_HIVE-7C4DFF?style=for-the-badge&labelColor=242424"></a>
+<img alt="Works offline" src="https://img.shields.io/badge/WORKS-OFFLINE-00BCD4?style=for-the-badge&labelColor=242424">
+<img alt="Voice: English and Hindi" src="https://img.shields.io/badge/VOICE-ENGLISH_%2B_HINDI-FF5A5F?style=for-the-badge&labelColor=242424">
+
+<br><br>
+
+<a href="https://github.com/snowjug/Beekeeper/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/snowjug/Beekeeper/ci.yml?branch=main&style=flat-square&label=CI"></a>
+<a href="https://github.com/snowjug/Beekeeper/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/snowjug/Beekeeper?style=flat-square&color=FFB300&label=release"></a>
+<a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2563EB?style=flat-square"></a>
+<img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10_%7C_11-0078D4?style=flat-square">
+<img alt="Electron 45" src="https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white">
+<img alt="React" src="https://img.shields.io/badge/React-UI-20232A?style=flat-square&logo=react&logoColor=61DAFB">
+<img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white">
+<img alt="Vitest: about 7,500 unit tests" src="https://img.shields.io/badge/Vitest-~7%2C500_tests-6E9F18?style=flat-square&logo=vitest&logoColor=white">
+<img alt="Playwright end-to-end" src="https://img.shields.io/badge/Playwright-end--to--end-2EAD33?style=flat-square">
+<img alt="Whisper" src="https://img.shields.io/badge/Whisper-speech_recognition-412991?style=flat-square">
+<img alt="Supertonic 3" src="https://img.shields.io/badge/Supertonic_3-natural_voice-0F766E?style=flat-square">
+<img alt="sherpa-onnx" src="https://img.shields.io/badge/sherpa--onnx-on--device_speech-F59E0B?style=flat-square">
+<img alt="Tesseract" src="https://img.shields.io/badge/Tesseract-offline_OCR-475569?style=flat-square">
+<img alt="Vosk" src="https://img.shields.io/badge/Vosk-wake_word-7C3AED?style=flat-square">
+<img alt="Azure, optional" src="https://img.shields.io/badge/Azure_OpenAI_%26_Speech-optional-0078D4?style=flat-square&logo=microsoftazure&logoColor=white">
+<img alt="ElevenLabs, optional" src="https://img.shields.io/badge/ElevenLabs-optional_voice-111827?style=flat-square">
+<a href="https://github.com/lymvista/DeskDive"><img alt="DeskDive, planned engine for HiveDrive" src="https://img.shields.io/badge/DeskDive-HiveDrive_engine_(planned)-DE4C2C?style=flat-square"></a>
+<img alt="Built with GitHub Copilot" src="https://img.shields.io/badge/GitHub_Copilot-dev_assistant-000000?style=flat-square&logo=githubcopilot&logoColor=white">
+
+<br><br>
+
+[Overview](#overview) &nbsp;·&nbsp; [Quick start](#quick-start) &nbsp;·&nbsp; [Highlights](#highlights) &nbsp;·&nbsp; [Voice](#voice) &nbsp;·&nbsp; [Capture Studio](#capture-studio) &nbsp;·&nbsp; [Dictation](#dictation) &nbsp;·&nbsp; [Circle to Search](#circle-to-search) &nbsp;·&nbsp; [Hotkeys](#hotkeys) &nbsp;·&nbsp; [What you can say](#what-you-can-say) &nbsp;·&nbsp; [The Hive](#the-hive) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Privacy](#privacy) &nbsp;·&nbsp; [Architecture](#architecture) &nbsp;·&nbsp; [Development](#development) &nbsp;·&nbsp; [Performance](#performance) &nbsp;·&nbsp; [Help](#troubleshooting) &nbsp;·&nbsp; [Roadmap](#roadmap)
 
 </div>
 
-<br>
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="overview"></a>
+
+## ✨ Overview
+
+**Beekeeper** is a voice-first desktop assistant for Windows. Press a hotkey and talk, dictate into any app, circle anything on your screen or capture it in a Samsung-style studio. A human-sounding voice answers from your own PC, recognition copes with Indian English, Hindi and Hinglish, and nothing leaves the computer unless you ask for something that needs the internet.
+
+It is also the foundation of something bigger. **The Hive** is the plan to grow Beekeeper into a _Windows-first, model-agnostic, self-learning AI desktop operator_: one that **sees** your screen, **understands** what you say, **acts** on your desktop, **remembers** what matters and **learns** how you work, with a Guardian that keeps you in charge of every step. [Jump to The Hive](#the-hive).
+
+> _Don't just use your computer. Talk to it._
+
+<div align="center">
+
+|         🗣️ **2 languages**         |             ⌨️ **4 hotkeys**             |            🧩 **31 commands**             |        🔊 **10 voices**         |        🛰️ **0 telemetry**         |
+| :--------------------------------: | :--------------------------------------: | :---------------------------------------: | :-----------------------------: | :-------------------------------: |
+| English and Hindi,<br>Hinglish too | assistant · Circle<br>Studio · dictation | apps, web, info,<br>productivity, Windows | on-device,<br>English and Hindi | no account,<br>offline by default |
+
+</div>
+
+### Beekeeper vs. a typical cloud assistant
+
+|                    | A typical cloud assistant             | **Beekeeper**                                                                                                      |
+| ------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Your voice**     | Streamed to a server to be understood | Recognised and spoken on your PC; the models load when you talk and are released when idle                         |
+| **Hindi**          | Added later, often English first      | Hindi, Hinglish and mixed sentences work in every command, and replies come back in Hindi                          |
+| **Your screen**    | Uploaded to be read                   | Circle to Search and Capture Studio read it with offline OCR; screenshots stay in memory until you save them       |
+| **Privacy**        | An account and telemetry              | No account, no telemetry; every network call is listed in [PRIVACY.md](PRIVACY.md)                                 |
+| **Models**         | One vendor                            | On-device Whisper, Supertonic, Vosk and Tesseract; optional Azure and ElevenLabs with your own keys                |
+| **Acting for you** | Stays inside a chat window            | 31 commands act on Windows directly today; [The Hive](#the-hive) adds live computer control, with a Guardian first |
+
+> [!NOTE]
+> **Status: Beekeeper 1.1.1 is released and everything above [The Hive](#the-hive) ships in the download.** The Hive is not released yet: 179 requirements with stable IDs in [docs/ROADMAP.md](docs/ROADMAP.md), built in dependency order with the safety layer first. A row only gets a checkmark after it works in the packaged app on Windows and a test or a recorded run proves it.
+
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="quick-start"></a>
+
+## 🚀 Quick start
+
+| Step  | What to do                                                                                                                                                                                |
+| :---: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1** | Download **`Beekeeper-Setup-1.1.1.exe`** from the [latest release](https://github.com/snowjug/Beekeeper/releases/latest) and run it (unsigned: SmartScreen → _More info_ → _Run anyway_). |
+| **2** | Follow the five-step first-run tour: language, voice models (optional), microphone, hotkeys.                                                                                              |
+| **3** | Press `Ctrl` `Shift` `Space` and say _"What's the weather in Mumbai tomorrow?"_ or type _"open notepad"_.                                                                                 |
+| **4** | Press `Alt` `Shift` `C` to circle something, `Alt` `Shift` `S` to capture, `Alt` `Shift` `D` to dictate into the app you are in.                                                          |
 
 <p align="center">
   <img src="docs/screenshots/assistant-bar.png" alt="The Beekeeper assistant bar" width="720">
 </p>
 
-## Highlights
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="highlights"></a>
+
+## 🎯 Highlights
 
 - **A voice that sounds human.** Replies are spoken by an on-device neural voice ([Supertonic 3](https://huggingface.co/Supertone/supertonic-3),
   ten voices, English and Hindi) instead of the robotic Windows voice. No cloud, no account; an optional
@@ -44,7 +119,7 @@ Human-sounding voice, private by default, works offline.
   and Beekeeper reads it (offline OCR) and offers copy, search, translate, **read aloud** and more.
 - **Daily briefing.** "Good morning" gives you the date, the weather, today's reminders and timers and how many notes you saved,
   spoken aloud.
-- **30+ commands** for apps, the web, information, productivity and Windows itself - with typo-tolerant, synonym-aware
+- **31 commands** for apps, the web, information, productivity and Windows itself - with typo-tolerant, synonym-aware
   phrasing and follow-ups ("what about tomorrow?").
 - **Premium, calm UI.** Spring physics, Mica, 60 fps transform-only animation, full keyboard navigation, screen-reader
   announcements and a reduced-motion mode.
@@ -59,7 +134,11 @@ Human-sounding voice, private by default, works offline.
   </tr>
 </table>
 
-### Natural voice, Hindi and your accent
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="voice"></a>
+
+## 🎙️ Voice: natural, Hindi, and your accent
 
 Beekeeper runs two small neural models **on your PC** (no cloud): a text-to-speech voice and Whisper for recognition. They are
 downloaded once from the first-run tour (or Settings > Voice) and verified against pinned SHA-256 checksums:
@@ -84,7 +163,11 @@ _"5 मिनट का टाइमर लगाओ"_ · _"chrome kholo"_ · _"
   </tr>
 </table>
 
-### Capture Studio
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="capture-studio"></a>
+
+## 📸 Capture Studio
 
 <p align="center">
   <img src="docs/screenshots/capture-studio.png" alt="Capture Studio: the screenshot in a softly flowing gradient glow, with Photo assist and Set as wallpaper pills above it and an edit, pin, copy, share and save toolbar below" width="900">
@@ -110,7 +193,11 @@ make see-through with `Ctrl` + wheel), **Copy**, **Share** (copy as file, open w
   </tr>
 </table>
 
-### Dictation anywhere
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="dictation"></a>
+
+## ⌨️ Dictation anywhere
 
 Put the cursor in any app (Notepad, Word, Chrome, Teams ...), press `Alt+Shift+D`, and talk. A small pill shows that it is
 listening; when you pause, the text is typed for you - English, Hindi or a mix. Say "comma", "full stop", "question mark",
@@ -124,7 +211,11 @@ the text is copied to the clipboard instead of being typed into the wrong place.
   </tr>
 </table>
 
-### Circle to Search
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="circle-to-search"></a>
+
+## ⭕ Circle to Search
 
 <p align="center">
   <img src="docs/screenshots/circle-to-search.png" alt="Circle to Search: a lasso around a headline, its text read by OCR and smart actions" width="900">
@@ -148,7 +239,11 @@ configured you can also **ask about the selected image**. `Esc` cleans everythin
   </tr>
 </table>
 
-## Hotkeys
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="hotkeys"></a>
+
+## 🔑 Hotkeys
 
 | Hotkey                        | What it does                                                                                              |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -163,7 +258,11 @@ configured you can also **ask about the selected image**. `Esc` cleans everythin
 All four global hotkeys can be changed in **Settings > Hotkeys**. If another program already owns a combination, Beekeeper says
 so and suggests a free alternative.
 
-## What you can say
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="what-you-can-say"></a>
+
+## 💬 What you can say
 
 Type or speak. Anything that is not a command goes to your AI (if you configured Azure OpenAI) or opens a web search.
 
@@ -225,7 +324,201 @@ Speech recognition of Hindi is good, not perfect (Whisper small); Beekeeper matc
 work. Not understood in Hindi yet: currency conversion, and alarms or reminders on a weekday ("सोमवार") or "परसों" (they go
 to the AI or a web search). City and app names stay in Latin letters.
 
-## Install
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="the-hive"></a>
+
+## 🐝 The Hive
+
+<p align="center">
+  <img src="docs/assets/brand-card.png" alt="Beekeeper. Don't just use your computer. Talk to it. See. Understand. Act. Remember. Learn. A Windows-first, model-agnostic, self-learning AI desktop operator." width="760">
+</p>
+
+Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The Hive** is how it learns to _do_ things: control the whole desktop by voice or text and let you watch, steer and stop it; understand any screen; hold a real conversation while a task runs; remember what worked; learn your workflows from a demonstration; fix your PC with evidence; and coordinate a team of specialised agents, all behind a **Guardian** that you, not a model, control.
+
+> [!IMPORTANT]
+> **The Hive is not released yet.** Only the rows marked ✅ below exist in the 1.1.1 download. Every requirement has a stable ID (`DR-01`, `GU-04` ...) in [docs/ROADMAP.md](docs/ROADMAP.md), with its status and what already exists in the code. Statuses are checked against the code and moved only by [the rules](docs/ROADMAP.md#rules-for-changing-a-status).
+
+### The eleven pillars
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>🖱️ HiveDrive</b><br><sub>Skydive-like computer control</sub><br><br>Run the whole desktop by voice or text: click, type, scroll, drag, multi-step tasks, a visible AI cursor, takeover with the mouse, Esc twice to stop.<br><br><a href="docs/ROADMAP.md#1-hivedrive-skydive-like-computer-control">Requirements →</a></td>
+    <td width="33%" valign="top"><b>👁️ HiveVision</b><br><sub>Screen intelligence</sub><br><br>Circle, ask, translate, explain errors and code, read graphs and documents, draw live arrows and guide you step by step.<br><br><a href="docs/ROADMAP.md#2-hivevision-screen-intelligence">Requirements →</a></td>
+    <td width="33%" valign="top"><b>🎙️ HiveLive</b><br><sub>Voice intelligence</sub><br><br>"Hey Beekeeper", a real-time conversation you can interrupt, talking while a task runs, dictation anywhere, many languages.<br><br><a href="docs/ROADMAP.md#3-hivelive-voice-intelligence">Requirements →</a></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><b>🧠 HiveMemory</b><br><sub>Personal intelligence</sub><br><br>Remembers preferences, projects, fixes that worked and what failed. Searchable, editable, forgettable, and off in a private session.<br><br><a href="docs/ROADMAP.md#4-hivememory-personal-intelligence">Requirements →</a></td>
+    <td width="33%" valign="top"><b>🎓 HiveLearn</b><br><sub>Self-learning automation</sub><br><br>Learns workflows from your demonstrations, keeps the purpose instead of replaying clicks, adapts when an app changes, schedules and undoes.<br><br><a href="docs/ROADMAP.md#5-hivelearn-self-learning-automation">Requirements →</a></td>
+    <td width="33%" valign="top"><b>🩺 HiveDoctor</b><br><sub>PC troubleshooting</sub><br><br>Health, CPU, memory, GPU, disk, network and event logs. Finds the cause, proposes a fix you approve, then checks that it worked.<br><br><a href="docs/ROADMAP.md#6-hivedoctor-intelligent-pc-troubleshooting">Requirements →</a></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><b>🧰 HiveTools</b><br><sub>Everyday productivity</sub><br><br>A command palette, file search in plain language, clipboard history, a file organiser, window layouts, focus mode and reminders.<br><br><a href="docs/ROADMAP.md#7-hivetools-everyday-productivity">Requirements →</a></td>
+    <td width="33%" valign="top"><b>🐝 The Hive</b><br><sub>Specialised AI agents</sub><br><br>Queen, Worker, Scout, Vision, Memory, Doctor, Developer and Guardian bees that delegate, collaborate and work in parallel.<br><br><a href="docs/ROADMAP.md#8-the-hive-specialized-ai-agents">Requirements →</a></td>
+    <td width="33%" valign="top"><b>🛡️ HiveGuardian</b><br><sub>Privacy and security</sub><br><br>Explicit permissions, visible indicators, confirmation before risky actions, an emergency stop no model controls, an audit trail and a local-only mode.<br><br><a href="docs/ROADMAP.md#9-hiveguardian-privacy-and-security">Requirements →</a></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><b>🔀 AI model flexibility</b><br><sub>Your models, your keys</sub><br><br>Many providers, local and cloud, automatic fallback, fast and deliberate modes, spending limits and custom personalities.<br><br><a href="docs/ROADMAP.md#10-ai-model-flexibility">Requirements →</a></td>
+    <td width="33%" valign="top"><b>🪟 Desktop experience</b><br><sub>Native, calm, accessible</sub><br><br>A floating orb or command pill, the AI cursor, a live execution timeline, dashboards, themes, tray, notifications, updates and an installer.<br><br><a href="docs/ROADMAP.md#11-desktop-experience-and-uiux">Requirements →</a></td>
+    <td width="33%" valign="top"><b>📋 The whole plan</b><br><sub>179 requirements</sub><br><br>Every requirement with its status and the code it builds on, the build order, the design decisions, the risks and the sources.<br><br><a href="docs/ROADMAP.md">Open the roadmap →</a></td>
+  </tr>
+</table>
+
+### Where we are
+
+**23 December 2026:** all 179 requirements are now shipped or built, and the new build passed its automated tests on Windows. The 138 newly built ones are **not in this repository or the 1.1.1 download yet**, so the table below counts only what is published here.
+
+| Mark | Status         | Meaning                                                                           |
+| :--: | -------------- | --------------------------------------------------------------------------------- |
+|  ✅  | **Shipped**    | Works in the released app today.                                                  |
+|  🧪  | **Built**      | Implemented and unit-tested, but not yet verified in the packaged app on Windows. |
+|  🟡  | **Foundation** | A working building block exists in the code base; the feature grows from it.      |
+|  🔜  | **Planned**    | Not started. Design only.                                                         |
+
+<!-- snapshot:start -->
+
+**179 requirements** in 11 pillars: **41** shipped, **0** built, **46** with a foundation, **92** planned.
+
+| Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
+| :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
+| HiveDrive                    |          0 |        0 |             7 |          8 |      15 |
+| HiveVision                   |          4 |        0 |             6 |          3 |      13 |
+| HiveLive                     |          9 |        0 |             4 |          1 |      14 |
+| HiveMemory                   |          0 |        0 |             4 |         10 |      14 |
+| HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
+| HiveDoctor                   |          0 |        0 |             4 |         13 |      17 |
+| HiveTools                    |          4 |        0 |             2 |         13 |      19 |
+| The Hive                     |          0 |        0 |             5 |         12 |      17 |
+| HiveGuardian                 |          6 |        0 |             7 |          5 |      18 |
+| AI model flexibility         |          3 |        0 |             4 |          4 |      11 |
+| Desktop experience and UI/UX |         15 |        0 |             2 |          8 |      25 |
+| **All pillars**              |     **41** |    **0** |        **46** |     **92** | **179** |
+
+<!-- snapshot:end -->
+
+<sub>The snapshot is counted from [docs/ROADMAP.md](docs/ROADMAP.md) and kept in sync with it.</sub>
+
+### HiveDrive: Skydive-like control, on Windows, built on DeskDive
+
+OpenAI's [Skydive](https://openai.com/index/meet-skydive/) showed what live computer control should feel like: you speak or type, watch it click and type, change direction as you go, take over by moving the mouse, and stop it by pressing Escape twice. It launched on macOS, and OpenAI says it is working on bringing it to Windows "soon". **HiveDrive** is Beekeeper's take for Windows, built on the open-source [DeskDive](https://github.com/lymvista/DeskDive) engine: a small native Rust binary with an MCP server, physical takeover, a double-Esc stop and a confirmation gate for destructive clicks. Beekeeper will run it as a sidecar process, pinned by version and SHA-256 exactly like its speech models, and keep its own typing and capture layer as the fallback.
+
+Two rules shape everything:
+
+- **Direct before visual.** "Set the volume to 40" stays a Windows call: instant and free. Pixels, vision models and clicks are the fallback for what no direct path can do.
+- **The human always wins.** A physical mouse move, a key press or Esc twice stops the agent without asking any model, and the stop time is measured and published.
+
+> [!WARNING]
+> **Expect it to be slower than Skydive.** OpenAI rebuilt its inference stack to stream live video and audio into one model. HiveDrive starts from what public APIs offer (screenshot loops, realtime audio with images, local models) and will report measured seconds per step, never promised milliseconds. See the [risks](docs/ROADMAP.md#risks-and-open-questions).
+
+### How a task will flow
+
+_Design sketch; none of this is in the 1.1.1 download._
+
+```mermaid
+flowchart TB
+  U(["You<br/>voice or text"]) --> Q["Queen Bee<br/>understands the goal,<br/>plans the steps"]
+  MB[("Memory Bee<br/>preferences,<br/>past fixes")] -. context .-> Q
+  SB["Scout Bee<br/>researches"] -. facts .-> Q
+  Q --> G{{"Guardian Bee<br/>allow, ask or deny"}}
+  G -- ask --> H(["You confirm<br/>or refuse"])
+  H --> G
+  G -- allowed --> R{"A direct action<br/>exists?"}
+  R -- "yes: instant" --> D["Command engine<br/>31 commands today"]
+  R -- no --> V["HiveDrive<br/>DeskDive engine:<br/>see, click, type"]
+  D --> C{"Verified?"}
+  V --> C
+  C -- "no: recover<br/>or re-plan" --> Q
+  C -- yes --> L[("Memory and HiveLearn<br/>keep what worked")]
+  X(["Mouse move, Esc twice,<br/>stop button"]) == "emergency stop<br/>no AI involved" ==> G
+
+  classDef bee fill:#242424,stroke:#E4AE43,color:#F4F4F5,stroke-width:2px
+  classDef guard fill:#3B2F0B,stroke:#FFB300,color:#FFE9A8,stroke-width:2px
+  classDef human fill:#1E1B4B,stroke:#A78BFA,color:#EDE9FE,stroke-width:2px
+  classDef stop fill:#4C1D1D,stroke:#FF5A5F,color:#FFE4E6,stroke-width:2px
+  class Q,SB,MB,D,V,C,L,R bee
+  class G guard
+  class U,H human
+  class X stop
+```
+
+_One step of "Open the report and e-mail it to Priya", with the Guardian in the loop:_
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor You
+  participant Q as Queen Bee
+  participant G as Guardian
+  participant W as Worker Bee
+  participant E as DeskDive engine
+  participant A as Audit log
+  You->>Q: "Open the report and e-mail it to Priya"
+  Q->>G: step 1: open the report (direct action)
+  G->>A: record the request
+  G-->>Q: allowed
+  Q->>W: open the report
+  W-->>Q: done, the window title matches
+  Q->>G: step 2: send the e-mail (sensitive)
+  G->>You: preview and ask
+  You-->>G: confirm
+  G->>E: click Send in the mail app
+  E-->>Q: the screen shows "Message sent"
+  Q-->>You: "Sent to Priya"
+  Note over You,E: Moving the mouse or pressing Esc twice stops everything, without asking any model
+```
+
+### The agents
+
+| Agent                | Job                                                       | What it builds on today                                                     |
+| -------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 👑 **Queen Bee**     | Understands instructions and coordinates the other agents | The command engine: intent scoring, follow-ups, AI fallback                 |
+| ⚙️ **Worker Bee**    | Performs desktop operations and executes tasks            | The injected Windows layer: apps, volume, power, `SendInput` typing         |
+| 🔭 **Scout Bee**     | Researches information and finds relevant resources       | Weather, dictionary, web search and AI answers                              |
+| 👁️ **Vision Bee**    | Understands the screen and visual content                 | Offline OCR, smart actions and "ask about the selected image"               |
+| 🧠 **Memory Bee**    | Remembers context, preferences and past experiences       | Request history, notes and reminders (the memory store is new)              |
+| 🩺 **Doctor Bee**    | Diagnoses and troubleshoots computer problems             | System info and battery commands (diagnostics are new)                      |
+| 💻 **Developer Bee** | Assists with coding, debugging and development            | Little yet: "ask about the selected image" can explain code on screen       |
+| 🛡️ **Guardian Bee**  | Enforces permissions, privacy and execution safety        | Role-checked IPC, confirmations, path guards, encrypted keys, log redaction |
+
+Beyond the eight: intelligent delegation, collaboration through a shared task context, parallel execution of independent tasks, per-agent permissions, custom user-created agents, live activity monitoring, execution history and a plug-in ecosystem ([`AG-09` to `AG-17`](docs/ROADMAP.md#8-the-hive-specialized-ai-agents)).
+
+### Guardian first
+
+The Hive gets the power to act, so the safety layer is built **before** the agents, and it is code, not a prompt.
+
+- **Policy in the main process, in front of every action:** allow, ask or deny per action and per app, with the same discipline as the IPC contract: closed, typed, validated and unit-tested. A model can ask; only Guardian can allow.
+- **Confirm before anything sensitive or destructive**, with a preview and, where possible, a rollback. Autonomy is a setting: suggest only, ask every time, ask for risky steps, or autonomous inside an allow-list. The default is _ask every time_.
+- **Screen and web text is data, never instructions.** A page or a document cannot change the plan, which is the main new risk of agents that read what is on your screen.
+- **Local first, cloud by choice.** On-device models are the default; each cloud capability is opt-in with your own key, a visible indicator and a spending limit.
+- **An audit trail and a kill switch.** Every agent action is logged (redacted); the emergency stop never depends on a model; sensitive apps can be excluded from capture; private sessions keep nothing.
+
+### Build order
+
+| Phase | Name                          | What you get                                                                                    |
+| :---: | ----------------------------- | ----------------------------------------------------------------------------------------------- |
+|   0   | **Guardian and model router** | A policy engine, an audit log, an emergency stop, and a provider layer with fallback and limits |
+|   1   | **Queen: a planner**          | Multi-step tasks over today's 31 commands, with pause, resume, cancel and change of mind        |
+|   2   | **HiveDrive MVP**             | The DeskDive sidecar, the AI cursor, takeover, verification and a guide-only mode               |
+|   3   | **HiveVision 2**              | Live annotations, summaries of the active window, step-by-step visual guidance                  |
+|   4   | **HiveLive 2**                | Real-time speech, barge-in, talking while a task runs, a custom wake phrase                     |
+|   5   | **HiveMemory**                | A local, encrypted memory with a dashboard, consolidation, edit and forget                      |
+|   6   | **HiveLearn**                 | Workflows from demonstrations, schedules, triggers, a builder and undo                          |
+|   7   | **HiveDoctor and HiveTools**  | Diagnostics and reports, file tools, clipboard history, window layouts, focus mode              |
+|   8   | **The Hive**                  | Specialised agents, parallel execution, custom agents and a plug-in SDK                         |
+
+Each phase has a "done when" you can check, in the [roadmap](docs/ROADMAP.md#build-order).
+
+<div align="center">
+
+<a href="docs/ROADMAP.md"><img alt="Read the full Hive roadmap" src="https://img.shields.io/badge/READ-THE_FULL_HIVE_ROADMAP-7C4DFF?style=for-the-badge&labelColor=242424"></a>
+
+</div>
+
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="install"></a>
+
+## 📦 Install
 
 1. Open the [latest release](https://github.com/snowjug/Beekeeper/releases/latest).
 2. Download **`Beekeeper-Setup-1.1.1.exe`** (installer: Start menu and desktop shortcuts, updates itself) or
@@ -242,7 +535,7 @@ Requires 64-bit Windows 10 (1809) or Windows 11. Mica backgrounds need Windows 1
 frosted-glass fallback. The speech models run on the CPU (no GPU needed); 8 GB of RAM is recommended while they are loaded
 (about 1.2 GB for the models themselves).
 
-## Optional: Azure, ElevenLabs
+### Optional: Azure and ElevenLabs
 
 Everything works offline. If you want cloud voices or open-ended AI answers, add your own accounts:
 
@@ -261,7 +554,11 @@ Keys are stored **encrypted with Windows DPAPI** (Electron `safeStorage`), never
 logged and never sent to a window. Any failure falls back to the on-device engines. Developers can also pre-fill the values
 from `%APPDATA%\Beekeeper\.env` (see [`.env.example`](.env.example)); keys typed into Settings take precedence.
 
-## Privacy
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="privacy"></a>
+
+## 🔒 Privacy
 
 Offline by default, **no telemetry**, no account. Voice is recognised and spoken on your PC and never written to disk;
 Circle to Search screenshots live in memory until you save them, and Capture Studio saves its screenshots to
@@ -270,7 +567,14 @@ definitions (dictionaryapi.dev), the one-time model downloads (GitHub releases f
 checked against pinned SHA-256 sums), update checks (GitHub) and, if you enable them, your own Azure or ElevenLabs accounts.
 The full table is in [PRIVACY.md](PRIVACY.md); security design and reporting in [SECURITY.md](SECURITY.md).
 
-## Architecture
+The Hive keeps this promise: nothing in it is on by default, every new network call has to be listed in PRIVACY.md before
+it ships, and [Guardian](#the-hive) comes first.
+
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="architecture"></a>
+
+## 🏗️ Architecture
 
 ```mermaid
 flowchart LR
@@ -311,6 +615,13 @@ flowchart LR
   WK -. start / stop .-> W
   SH -. imported by .-> I
   SH -. imported by .-> B
+
+  classDef ui fill:#242424,stroke:#22D3EE,color:#F4F4F5,stroke-width:1.5px
+  classDef core fill:#242424,stroke:#E4AE43,color:#F4F4F5,stroke-width:1.5px
+  classDef model fill:#242424,stroke:#A78BFA,color:#F4F4F5,stroke-width:1.5px
+  class A,C,ST,D,G,S,W ui
+  class B,I,WM,CE,SV,SY,CP,SP,AI,WK,SH core
+  class TT,TW model
 ```
 
 - Windows are **created hidden at start-up** (the Capture Studio, pins and dictation pill are created on demand) and only
@@ -323,7 +634,11 @@ flowchart LR
 - The speech models live in **worker threads** that the main process starts when you talk and terminates after idle, which
   returns all of their memory (about 1 GB) to Windows.
 
-## Development
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="development"></a>
+
+## 🛠️ Development
 
 ```powershell
 git clone https://github.com/snowjug/Beekeeper.git
@@ -352,7 +667,11 @@ first-run onboarding, offline voice and the wake word with a fake microphone. An
 (`git tag v1.1.1; git push origin v1.1.1`). The [release workflow](.github/workflows/release.yml) lints, tests, builds and
 publishes both executables plus `latest.yml` (which the in-app updater reads).
 
-## Performance
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="performance"></a>
+
+## ⚡ Performance
 
 Measured on the packaged 1.1 build (Windows 11, 1920×1080 at 150 % scaling, Intel Core i7-1185G7, Electron 45):
 
@@ -376,9 +695,14 @@ The speech models are the heavy part, which is why they are loaded on demand and
 After the idle release the process tree is back to ~215 MB. The figures come from a laptop CPU without a GPU; a faster
 machine is quicker, and Whisper base (Settings > Voice) is smaller and faster but less accurate, especially for Hindi.
 
-The full measurement log is in [BUILD_LOG.md](BUILD_LOG.md).
+The full measurement log is in [BUILD_LOG.md](BUILD_LOG.md). Agents, overlays and the HiveDrive sidecar will load on demand
+too, and a new idle budget is set and measured before they ship.
 
-## Troubleshooting
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="troubleshooting"></a>
+
+## 🩹 Troubleshooting
 
 - **"Microphone blocked" or no sound level** - Windows Settings > Privacy & security > Microphone: allow _Let desktop apps
   access your microphone_. Settings > Voice > _Test microphone_ shows a live level; pick the right device there.
@@ -400,7 +724,13 @@ The full measurement log is in [BUILD_LOG.md](BUILD_LOG.md).
 "$env:LOCALAPPDATA\beekeeper-build"` before `npm run dist` and copy the exes back.
 - **Logs** - `%APPDATA%\Beekeeper\logs` (Settings > Privacy > _Open logs folder_). Keys are redacted.
 
-## Roadmap
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="roadmap"></a>
+
+## 🧭 Roadmap
+
+**Near term (1.x)**
 
 - Code-signed releases (no SmartScreen warning) and winget / Microsoft Store packages
 - A Hindi-trained wake word and more recognition and OCR languages (Tamil, Bengali, Marathi ...)
@@ -408,8 +738,35 @@ The full measurement log is in [BUILD_LOG.md](BUILD_LOG.md).
 - Optional on-device language model for open-ended questions
 - Custom wake phrase and per-app command packs
 
-## License
+**Next chapter: [The Hive](#the-hive).** Guardian and a model router first, then a planner, then HiveDrive; the whole plan, with an ID,
+a status and a "done when" for every step, is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<a id="contributing"></a>
+
+## 🤝 Contributing and license
+
+Bug reports and ideas are welcome: use the [issue templates](https://github.com/snowjug/Beekeeper/issues/new/choose) and
+read [CONTRIBUTING.md](CONTRIBUTING.md) first. To report a security problem, follow [SECURITY.md](SECURITY.md).
 
 [MIT](LICENSE) © 2026 Atharv Shukla. Third-party components keep their own licenses and are listed in the app under
 Settings > About: Electron, React, Vosk, Tesseract, Open-Meteo data, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
-(Apache-2.0), OpenAI Whisper (MIT) and the Supertonic 3 voice model (OpenRAIL-M, Supertone Inc.).
+(Apache-2.0), OpenAI Whisper (MIT) and the Supertonic 3 voice model (OpenRAIL-M, Supertone Inc.). The planned HiveDrive
+engine, [DeskDive](https://github.com/lymvista/DeskDive) (`MIT OR Apache-2.0`), is not part of 1.1.1.
+
+<img src="docs/assets/divider.svg" alt="" width="100%">
+
+<div align="center">
+
+<img src="docs/assets/logo.png" alt="Beekeeper logo" width="72">
+
+**Don't just use your computer. Talk to it.**
+
+<sub>See · Understand · Act · Remember · Learn &nbsp;·&nbsp; Windows-first · model-agnostic · self-learning</sub>
+
+<br>
+
+<a href="#readme-top">⬆&nbsp;Back to top</a>
+
+</div>
