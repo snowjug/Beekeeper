@@ -89,6 +89,9 @@ export interface ClipboardEntry {
   chars: number;
 }
 
+/** An item without a word of it: what a tool is told of it, to name it by. */
+export type ItemMeta = Omit<ClipboardEntry, 'number' | 'preview'>;
+
 export interface Listing {
   entries: ClipboardEntry[];
   /** How many items hold the words (all of them when none were said). */
@@ -112,6 +115,8 @@ export interface ClipboardHistory {
   status(): ClipboardStatus;
   /** The items that hold the words (all of them for none), the pinned first, at most `MAX_LISTED`; the list that "number 2" means from now on. */
   list(query?: string): Outcome<Listing>;
+  /** All that is kept, without a word of it, the pinned first. The list that "number 2" means is not changed. */
+  metadata(): Outcome<readonly ItemMeta[]>;
   /** Puts an item on the clipboard again. */
   recopy(ref: ItemRef, signal: AbortSignal): Promise<Outcome<ClipboardEntry>>;
   /** The whole text of an item, for what is done with it when the user asks (TO-05). */
@@ -394,15 +399,19 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     return deps.isPrivate() ? 'private' : null;
   };
 
-  const entryOf = (item: ClipboardItem, number: number): ClipboardEntry => ({
-    number,
+  const metaOf = (item: ClipboardItem): ItemMeta => ({
     id: item.id,
-    preview: previewOf(item.text),
     kind: item.kind,
     app: item.app,
     at: item.at,
     pinned: item.pinned,
     chars: item.text.length,
+  });
+
+  const entryOf = (item: ClipboardItem, number: number): ClipboardEntry => ({
+    ...metaOf(item),
+    number,
+    preview: previewOf(item.text),
   });
 
   const fail = (reason: Failure): { ok: false; reason: Failure } => ({ ok: false, reason });
@@ -459,6 +468,13 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
           query,
         },
       };
+    },
+
+    metadata() {
+      const refusal = refusalToRead();
+      if (refusal !== null) return fail(refusal);
+      prune();
+      return { ok: true, value: searchItems(items, '').map(metaOf) };
     },
 
     textOf(ref) {

@@ -208,6 +208,11 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'focus_start',
   'list_workspaces',
   'arrange_windows',
+  // The tools for what was copied (TO-04, TO-05, TO-18): what the user keeps on the clipboard is private, and putting it anywhere is the Queen's to ask for.
+  'list_clipboard_history',
+  'copy_clipboard_item',
+  'paste_clipboard',
+  'rewrite_clipboard',
   // The plug-ins that the user approved (AG-17) ask sites for answers: no bee has them.
   'use_plugin',
   // Changing a file of the project folder (AG-07b) is the Queen's: the Developer Bee reads it and says what to change.

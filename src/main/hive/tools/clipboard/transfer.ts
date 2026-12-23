@@ -20,6 +20,8 @@ import type { ClipboardProbe, ClipboardText } from './ports';
 export type TransferSource =
   | { kind: 'current' }
   | { kind: 'item'; number: number }
+  /** An item of the history by its id, which a tool names it by. */
+  | { kind: 'entry'; id: string }
   /** What is selected in a window: of the app that is named, or of the window that was in front when the bar was opened (null). */
   | { kind: 'selection'; from: string | null };
 
@@ -226,7 +228,9 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
   ): Promise<{ ok: true; text: string; sequence: number | null } | TransferRefused> {
     if (source.kind === 'current') return await readCurrentCopy(deps);
     if (source.kind === 'selection') return refused('no-source');
-    const found = deps.history?.textOf({ number: source.number });
+    const found = deps.history?.textOf(
+      source.kind === 'item' ? { number: source.number } : { id: source.id },
+    );
     if (found === undefined) return refused('history-off');
     if (found.ok) return { ok: true, text: found.value, sequence: null };
     if (found.reason === 'off') return refused('history-off');
@@ -478,7 +482,9 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       }
       const held = hold(current, original);
       if ('ok' in held) return held;
-      if (source.kind === 'item') {
+      // An item of the history is put on the clipboard for the keys; a copy or a selection is there already.
+      const isItem = source.kind === 'item' || source.kind === 'entry';
+      if (isItem) {
         const again = await read(source);
         if (!again.ok) return again;
         if (again.text !== original) return refused('no-item');
@@ -527,7 +533,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         return 'ok' in still ? still : null;
       };
       let sequence = prepared.sequence;
-      if (source.kind === 'item') {
+      if (isItem) {
         // The clipboard is not written for a paste that is not to be made, nor with an item that was deleted while the window came forward.
         const again = await read(source);
         if (!again.ok) return failed(again.reason);

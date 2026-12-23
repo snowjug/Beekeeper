@@ -235,6 +235,8 @@ export interface GuardTask {
 const READ_NOTES: Readonly<Record<SensitiveSource, string>> = {
   'project-files':
     'Files of the project folder were read: a step of this task that changes something or sends something out is asked about.',
+  clipboard:
+    'What was copied was pasted into a window: a step of this task that changes something or sends something out is asked about.',
 };
 
 const CAPABILITY_QUESTIONS: Readonly<Record<Capability, string>> = {

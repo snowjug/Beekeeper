@@ -3349,6 +3349,9 @@ into, and pastes a copy and a selection from one small app of its own into anoth
 10. A selection: select a sentence in the browser, open the bar over it and type `copy the selected text into Notepad`: the browser stays selected, the bar stays, the card says "selected in chrome" and that your clipboard now holds it; **Paste** puts it in
     Notepad. `copy the selected text from Word into Notepad` with text selected in a Word window behind others does the same. With nothing selected: "Nothing was copied". In VS Code and in a Command Prompt: nothing is pressed (a running
     command keeps running).
+11. A task (TO-04, TO-05, TO-18). With the Queen on (Settings > AI > **Plan tasks**), a model that can use tools, **Remember what I copy**, **Rewrite and translate what I copied** and **Paste into other apps** on, a model on this PC and Settings > Guardian > Clipboard
+    on "Ask for each task", copy two sentences and ask the bar `summarize the second thing I copied and put it into Notepad`: Guardian asks to use the clipboard, then to summarize item 2 onto it, then to paste into `notepad` (no question shows the text), and the
+    summary is in Notepad. Ask with the clipboard permission on Never: the task says it may not. Read the task's card and History: nothing that was copied is in them.
 
 ### TO-10: Window management and arrangement
 
