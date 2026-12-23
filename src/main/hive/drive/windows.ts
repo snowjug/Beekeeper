@@ -42,6 +42,8 @@ export interface ProbedWindow {
    * the user opened. Absent for every other window.
    */
   folder?: boolean;
+  /** A window that is not shown because it is on another virtual desktop (the shell hides it). Absent for every other window. */
+  otherDesktop?: boolean;
 }
 
 export interface WindowProbe {

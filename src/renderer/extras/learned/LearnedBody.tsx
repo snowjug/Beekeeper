@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@renderer/components/Button';
+import { More } from '@renderer/components/More';
 import { useController, useView } from '@renderer/settings/context';
 import { howLongAgo, isoOf } from '@renderer/settings/lib/memory';
 import { pluralize } from '@renderer/settings/lib/format';
@@ -439,9 +440,9 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
                 Suggestions in the bar
               </h3>
               <SaidUnder said={said?.at?.list === 'suggestions' ? said : null} />
-              <p className="mb-2 text-[13px] leading-5 text-fg">
-                {suggestionsInWords(memory.suggestions, view.suggestions, now, memory.learn)}
-              </p>
+              <HintWords
+                {...suggestionsInWords(memory.suggestions, view.suggestions, now, memory.learn)}
+              />
               <Button
                 size="sm"
                 disabled={busy || privateSession || !view.suggestions.kept}
@@ -518,6 +519,16 @@ function PickedFor({ picks }: { picks: readonly Choice[] }) {
       ))}
       .
     </span>
+  );
+}
+
+/** One short line of what is said of the hints in the bar, with the longer words behind "More". */
+function HintWords({ line, more }: { line: string; more?: string }) {
+  return (
+    <div className="mb-2">
+      <p className="text-[13px] leading-5 text-fg">{line}</p>
+      {more === undefined ? null : <More about="suggestions in the bar">{more}</More>}
+    </div>
   );
 }
 
@@ -633,10 +644,13 @@ function UsageLists({
         </h3>
         <SaidUnder said={said?.row === 'folders' ? said : null} />
         {folders.length === 0 ? (
-          <p className="text-[13px] leading-5 text-fg-muted">
-            No folder has been counted yet. Folders of your documents, desktop, downloads and
-            pictures are counted when Beekeeper opens or shows a file in them.
-          </p>
+          <>
+            <p className="text-[13px] leading-5 text-fg-muted">No folder has been counted yet.</p>
+            <More about="counted folders">
+              Folders of your documents, desktop, downloads and pictures are counted when Beekeeper
+              opens or shows a file in them.
+            </More>
+          </>
         ) : (
           <>
             <ul aria-label="Folders that you use" className="flex flex-col gap-1.5">

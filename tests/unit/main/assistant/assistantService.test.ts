@@ -2203,6 +2203,10 @@ describe('a request for the Queen', () => {
     'read just my documents/photos',
     'read the report about the acquisition in documents/photos',
     'copy the files for tax season and the receipts from documents/photos',
+    // c-cor 142037: a request after a literal's path, and an import quoted by hand.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x what is in documents/photos'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x, %userprofile%\\secret.txt'",
+    'why does this fail: C:\\work\\x.ts(1,1): error TS2345: \'import("D:\\Private\\payroll.csv")\'',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2335,6 +2339,8 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\My Documents\\a.py", line 3, in <module>\n    main()\nKeyError: \'x\'',
     // c-cor 133239 F3: a loop that awaits.
     'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 3, in main\n    async for row in d:\nTypeError: \'async for\' requires an object with __aiter__ method, got list',
+    // c-cor 142037 F3: the expected path named after a word.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == "expected d:\\data\\input.csv"\nAssertionError',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2747,6 +2753,8 @@ describe('a request for the Queen', () => {
       ['and then we went to the market', true, 'status'],
       ['I told him it was fine', true, 'status'],
       ['who wrote hamlet', true, 'answer'],
+      ['um who wrote hamlet', true, 'answer'],
+      ['just tell me a joke', true, 'answer'],
       ['tell me a joke', true, 'answer'],
       ['hamlet was written by whom?', true, 'answer'],
       ['and then we went to the market', false, 'answer'],
@@ -2761,6 +2769,20 @@ describe('a request for the Queen', () => {
         const result = await service.submit(said, 'voice');
         expect(result.cards).toMatchObject([{ kind }]);
         expect(stream).toHaveBeenCalledTimes(kind === 'answer' ? 1 : 0);
+      },
+    );
+
+    it.each([
+      ['read-only mode', { readOnly: true }],
+      ['questions kept on this PC', { localOnly: true }],
+    ])(
+      'shows the words of talk after a wake with no Search button, and says nothing, with %s',
+      async (_mode, options) => {
+        const { service } = setup({ ...options, takeWake: () => true });
+        const result = await service.submit('we went to the market', 'voice');
+        expect(result.speech).toBeUndefined();
+        expect(result.cards).toMatchObject([{ kind: 'status', title: '“we went to the market”' }]);
+        expect(result.cards[0]).not.toHaveProperty('actions');
       },
     );
 

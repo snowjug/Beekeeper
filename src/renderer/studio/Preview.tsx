@@ -4,6 +4,7 @@
  * stays visible, dimmed.
  */
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -164,6 +165,12 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
   const drag = useRef<Drag | null>(null);
   /** The box that the keys ask for, until it is made. */
   const keyed = useRef<{ next: Rect | null; making: boolean }>({ next: null, making: false });
+
+  // The preview may go while an edge is held (Edit by the keyboard): the exports that wait for the drag then go on.
+  useEffect(() => {
+    const held = drag;
+    return () => held.current?.release();
+  }, []);
 
   const full = fullCrop(size);
   const shown = crop ?? full;

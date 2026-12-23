@@ -26,6 +26,11 @@ export default defineConfig({
     // AudioWorklet modules stay files: the CSP blocks data: URLs.
     assetsInlineLimit: (file) => (file.endsWith('.worklet.js') ? false : undefined),
     // The windows that the Rust app has, so far.
-    rolldownOptions: { input: { assistant: resolve(root, 'assistant', 'index.html') } },
+    rolldownOptions: {
+      input: {
+        assistant: resolve(root, 'assistant', 'index.html'),
+        edgeGlow: resolve(root, 'edge-glow', 'index.html'),
+      },
+    },
   },
 });

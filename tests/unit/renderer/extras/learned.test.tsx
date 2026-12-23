@@ -550,8 +550,9 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     expect(
       await screen.findByText(/No app has been counted yet\. Apps that you ask Beekeeper to open/),
     ).toBeInTheDocument();
+    expect(screen.getByText('No folder has been counted yet.')).toBeInTheDocument();
     expect(
-      screen.getByText(/No folder has been counted yet\. Folders of your documents/),
+      screen.getByText(/Folders of your documents, desktop, downloads and pictures are counted/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Apps that you open' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: FORGET_ALL_USAGE })).toBeDisabled();

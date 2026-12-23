@@ -137,6 +137,26 @@ describe('the edges of the preview', () => {
     expect(right).toHaveAttribute('aria-valuetext', '1810 × 1080');
   });
 
+  it('let exports go on when the preview goes while an edge is held', async () => {
+    const studio = await renderStudio();
+    const k = scale();
+    await act(async () => {
+      const at = { pointerId: 1, button: 0, clientY: 540 * k };
+      fireEvent.pointerDown(surface(), { ...at, clientX: 1920 * k });
+      fireEvent.pointerMove(surface(), { ...at, clientX: 960 * k });
+      await Promise.resolve();
+    });
+    // Edit by the keyboard while the mouse holds the edge: the preview is replaced by the editor.
+    screen.getByRole('button', { name: 'Edit' }).focus();
+    await studio.user.keyboard('{Enter}');
+    await studio.user.click(screen.getByTestId('editor-cancel'));
+    await studio.user.keyboard('{Control>}c{/Control}');
+    await waitFor(() =>
+      expect(studio.inputsOf('studio:copy')).toEqual([{ sessionId: 'session-1' }]),
+    );
+    expect(studio.flatten).not.toHaveBeenCalled();
+  });
+
   it('give an export the last box that the arrow keys asked for', async () => {
     const studio = await renderStudio();
     const first = gate();
