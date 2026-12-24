@@ -200,8 +200,14 @@ pub fn ipc(
             app.state::<Speech>().preload(&input, &shell.settings());
             Value::Null
         }
-        "voice:modelStatus" => json!({ "state": "missing", "receivedBytes": 0, "totalBytes": 0,
-            "bytesPerSecond": 0, "etaSeconds": null, "attempt": 0, "maxAttempts": 0 }),
+        // Asked right before the page picks what hears: a bar that stayed open hears of new packs too.
+        "voice:modelStatus" => {
+            if let Some(state) = app.state::<Speech>().news_for(role) {
+                shell::send(&app, role, "speech:state", state);
+            }
+            json!({ "state": "missing", "receivedBytes": 0, "totalBytes": 0,
+                "bytesPerSecond": 0, "etaSeconds": null, "attempt": 0, "maxAttempts": 0 })
+        }
         "hive:tasks" => json!([]),
         "assistant:awaitsAnswer" => {
             let desk = app.state::<Desk>();
