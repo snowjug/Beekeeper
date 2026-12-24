@@ -154,7 +154,7 @@ struct Session {
 
 /// The last text typed, which the next may go on.
 struct Last {
-    window: u64,
+    window: Target,
     at: u64,
     ends_with_break: bool,
 }
@@ -505,7 +505,7 @@ impl<P: Ports> Dictation<P> {
                 return Some(text.to_string());
             };
             let goes_on = last.is_some_and(|(window, at, ends_with_break)| {
-                window == target.id
+                window == target
                     && !ends_with_break
                     && self.ports.now().saturating_sub(at) <= CONTINUE_MS
             }) && text
@@ -524,7 +524,8 @@ impl<P: Ports> Dictation<P> {
                 session.source,
             )
         };
-        let front = || self.ports.foreground().is_some_and(|f| f.id == target.id);
+        // A window's handle can be given to another program's window: the program must be the same too.
+        let front = || self.ports.foreground() == Some(target);
         if !front() || self.ports.is_own(&target, source) || self.ports.blocks_input(&target) {
             return Some(text.to_string());
         }
@@ -538,7 +539,7 @@ impl<P: Ports> Dictation<P> {
         match self.ports.type_text(&target, &payload, paste, &go_on) {
             Typed::All => {
                 self.lock().last = Some(Last {
-                    window: target.id,
+                    window: target,
                     at: self.ports.now(),
                     ends_with_break: payload.ends_with(char::is_whitespace),
                 });

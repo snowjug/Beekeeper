@@ -30,6 +30,8 @@ struct App {
     esc_during_transcribe: Cell<bool>,
     /// What runs for the user, which Esc stops.
     stops: Stops,
+    /// After this many characters the window closes and another program is given its handle.
+    recycled_after: Cell<Option<usize>>,
     me: RefCell<Weak<Dictation<App>>>,
 }
 
@@ -127,6 +129,15 @@ impl Ports for App {
         }
         let how = if paste { "paste" } else { "type" };
         self.note(format!("{how} {} {text:?}", target.id));
+        if let Some(after) = self.recycled_after.get() {
+            self.front.set(Some(Target {
+                pid: target.pid + 1,
+                ..*target
+            }));
+            if !go_on() {
+                return Typed::Stopped(after);
+            }
+        }
         self.typed.get().unwrap_or(Typed::All)
     }
     fn copy(&self, text: &str) -> bool {
@@ -288,6 +299,27 @@ fn copies_what_it_may_not_type() {
             .ports()
             .has(&format!("status error {}", messages::LOST))
     );
+}
+
+#[test]
+fn never_types_into_another_program_that_got_the_windows_handle() {
+    // Before the words are typed.
+    let dictation = app();
+    dictation.toggle(Source::Hotkey);
+    dictation
+        .ports()
+        .front
+        .set(Some(Target { pid: 71, ..EDITOR }));
+    let result = dictation.submit(&speech());
+    assert_eq!(result["message"], messages::COPIED);
+    assert!(dictation.ports().has("copy \"Hello.\""));
+    assert!(!dictation.ports().has("type "));
+
+    // Between two batches: the rest is copied.
+    let dictation = app();
+    dictation.ports().recycled_after.set(Some(3));
+    assert_eq!(dictate(&dictation)["message"], messages::COPIED);
+    assert!(dictation.ports().has("copy \"lo.\""));
 }
 
 #[test]
