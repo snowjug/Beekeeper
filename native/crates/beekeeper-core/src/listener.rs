@@ -3,7 +3,9 @@
 //! result with the phrase, its first word heard clearly, whose audio a second recogniser (the phrase among words that
 //! sound like it) also takes for it.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
+use std::fmt::Debug;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread;
@@ -131,6 +133,100 @@ pub enum Listening {
     Woke,
     /// The microphone could not be opened, or stopped.
     Trouble(String),
+}
+
+/// What keeps the wake word from listening at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WakeProblem {
+    Library,
+    Model,
+    Phrase,
+    Microphone,
+    Recognizer,
+}
+
+impl WakeProblem {
+    /// What the user is told.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Library => "The libvosk library could not be loaded.",
+            Self::Model => {
+                "The offline voice model is missing or damaged. Download it in Settings > Voice."
+            }
+            Self::Phrase => "The wake phrase can't be used. Change it in Settings > Voice.",
+            Self::Microphone => "The microphone could not be opened.",
+            Self::Recognizer => "The voice recognizer could not start.",
+        }
+    }
+}
+
+/// What `keep_listening` reports.
+#[derive(Debug, PartialEq, Eq)]
+pub enum WakeReport {
+    Woke,
+    /// For the user, who turned the wake word on: it cannot listen. Once at most, and never once `stop` is set.
+    Off(WakeProblem),
+    /// For the log.
+    Trouble(String),
+}
+
+/// The wake word from its start: the engine that `load` gives, and then `listen_until`.
+pub fn keep_listening<E: Engine, M>(
+    load: impl FnOnce() -> Result<E, (WakeProblem, String)>,
+    phrase: &str,
+    mut open: impl FnMut() -> Result<(Receiver<Audio>, u32, M), String>,
+    stop: &AtomicBool,
+    paused: &dyn Fn() -> bool,
+    retry: Duration,
+    mut report: impl FnMut(WakeReport),
+) where
+    E::Error: Debug,
+{
+    let mut told = false;
+    let mut off = |problem, report: &mut dyn FnMut(WakeReport)| {
+        if !told && !stop.load(Ordering::Acquire) {
+            told = true;
+            report(WakeReport::Off(problem));
+        }
+    };
+    let (problem, why) = match load() {
+        Err(failed) => failed,
+        Ok(engine) => match WakeListener::new(engine, phrase) {
+            None => (
+                WakeProblem::Phrase,
+                "The wake phrase is not valid".to_string(),
+            ),
+            Some(mut listener) => {
+                // A microphone that stops while it listens is asked for again; only one that does not open is told.
+                let unopened = Cell::new(false);
+                let ended = listener.listen_until(
+                    || {
+                        let opened = open();
+                        unopened.set(opened.is_err());
+                        opened
+                    },
+                    stop,
+                    paused,
+                    retry,
+                    |listening| match listening {
+                        Listening::Woke => report(WakeReport::Woke),
+                        Listening::Trouble(why) => {
+                            report(WakeReport::Trouble(why));
+                            if unopened.get() {
+                                off(WakeProblem::Microphone, &mut report);
+                            }
+                        }
+                    },
+                );
+                match ended {
+                    Ok(()) => return,
+                    Err(error) => (WakeProblem::Recognizer, format!("{error:?}")),
+                }
+            }
+        },
+    };
+    report(WakeReport::Trouble(why));
+    off(problem, &mut report);
 }
 
 /// How often a wait, for audio or for the next try, looks whether to stop.

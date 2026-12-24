@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use beekeeper_core::actions::{
     Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
 };
-use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps};
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::ScrollSystem;
 use core_graphics::display::{CGDisplay, CGRect};
@@ -60,7 +60,13 @@ pub(crate) fn capture() -> Result<Picture, SystemError> {
     }
     let png = png.map_err(|_| screen::not_captured())?;
     let (width, height) = screen::png_size(&png).ok_or_else(screen::not_captured)?;
-    Ok(Picture { png, width, height })
+    Ok(Picture {
+        png,
+        width,
+        height,
+        shows: None,
+        asked: 0,
+    })
 }
 
 /// Where the screen under the pointer is, in the global points that `screencapture -R` takes.
@@ -80,7 +86,9 @@ fn pointer_screen() -> Option<CGRect> {
 }
 
 /// The application bundles of the Mac and of the user, and the Finder.
-pub(crate) fn installed_apps(_: &Path) -> (Vec<InstalledApp>, bool) {
+pub(crate) fn installed_apps(
+    _: &Path,
+) -> (Vec<InstalledApp>, Result<Vec<InstalledApp>, SystemError>) {
     let mut folders = vec![
         PathBuf::from("/Applications"),
         PathBuf::from("/System/Applications"),
@@ -94,7 +102,7 @@ pub(crate) fn installed_apps(_: &Path) -> (Vec<InstalledApp>, bool) {
         "/System/Library/CoreServices/Finder.app",
     );
     let found = std::iter::once(finder).chain(apps::bundles(&folders));
-    (merge_apps(found), true)
+    (found.collect(), Ok(Vec::new()))
 }
 
 pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {

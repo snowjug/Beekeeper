@@ -20,7 +20,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-use crate::typing::TypingSystem;
+use crate::typing::{TypingSystem, releases};
 
 /// Events sent at once, and the pause between two batches so that slow apps keep up.
 const BATCH: usize = 64;
@@ -148,6 +148,24 @@ impl TypingSystem for WindowsTyping {
             // SAFETY: `count` events of this size.
             let sent =
                 unsafe { SendInput(count, batch.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+            if sent < count {
+                // A key that went down is let go of, so that none stays pressed.
+                let held = releases(batch, sent as usize, |input| {
+                    // SAFETY: every event of a batch is a keyboard's.
+                    let key = unsafe { input.Anonymous.ki };
+                    ((key.wVk, key.wScan), key.dwFlags & KEYEVENTF_KEYUP != 0)
+                });
+                if !held.is_empty() {
+                    // SAFETY: `held.len()` events of this size.
+                    unsafe {
+                        SendInput(
+                            held.len() as u32,
+                            held.as_ptr(),
+                            std::mem::size_of::<INPUT>() as i32,
+                        )
+                    };
+                }
+            }
             let mut taken = sent as usize;
             for &(events, characters) in chars.iter() {
                 if events > taken {

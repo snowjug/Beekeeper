@@ -1,6 +1,8 @@
 //! The global shortcuts as the settings write them ("Ctrl+Shift+Space"): the port of `parseAccelerator` of
 //! `src/shared/hotkeys.ts`.
 
+use serde_json::Value;
+
 use crate::text::js_trim;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +45,26 @@ impl Modifier {
 pub struct Accelerator {
     pub modifiers: Vec<Modifier>,
     pub key: String,
+}
+
+/// The shortcuts of `settings.hotkeys` that the app registers, in this order: of two with one accelerator, the first
+/// keeps it.
+pub const SHORTCUTS: [&str; 3] = ["assistant", "dictation", "capture"];
+
+/// The accelerator of the shortcut `name` in these settings.
+pub fn shortcut_of(settings: &Value, name: &str) -> Option<Accelerator> {
+    settings["hotkeys"][name]
+        .as_str()
+        .and_then(Accelerator::parse)
+}
+
+/// Whether a pressed shortcut other than dictation's takes a screenshot instead of opening the bar; `pressed` tells
+/// whether an accelerator, as `for_system` writes it, is the one.
+pub fn takes_screenshot(settings: &Value, pressed: impl Fn(&str) -> bool) -> bool {
+    let is = |name| {
+        shortcut_of(settings, name).is_some_and(|accelerator| pressed(&accelerator.for_system()))
+    };
+    is("capture") && !is("assistant")
 }
 
 fn key_named(raw: &str) -> Option<String> {

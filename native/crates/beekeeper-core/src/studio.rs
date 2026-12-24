@@ -1,6 +1,8 @@
 //! Capture Studio (`src/main/studio`): the open picture and what its page's buttons do with it. The page draws and
 //! edits; what touches the disk or the clipboard is done here, for the open picture only.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use serde_json::{Value, json};
 
 use crate::actions::{Picture, Platform, SystemError};
@@ -73,6 +75,117 @@ pub fn new_capture(
     }))
 }
 
+/// The captures for Capture Studio, numbered as they are asked for: a later one ends what the earlier would show.
+#[derive(Debug, Default)]
+pub struct Captures {
+    asked: AtomicU64,
+    closed: AtomicU64,
+    /// The number of the scroll capture under way, and of the one that "New capture" ended; 0 for none.
+    scrolling: AtomicU64,
+    finishing: AtomicU64,
+}
+
+/// A capture that was asked for.
+#[derive(Debug, Clone, Copy)]
+pub struct Asked {
+    number: u64,
+    /// The closings of the Studio before it, where the next one ends it.
+    closed: Option<u64>,
+}
+
+impl Captures {
+    /// "New capture" or a scroll capture: a later one, or closing the Studio, ends it.
+    pub fn ask(&self) -> Asked {
+        Asked {
+            closed: Some(self.closed.load(Ordering::SeqCst)),
+            number: self.asked.fetch_add(1, Ordering::SeqCst) + 1,
+        }
+    }
+
+    /// The number of the latest that was asked for, which a picture notes as it is taken.
+    pub fn latest(&self) -> u64 {
+        self.asked.load(Ordering::SeqCst)
+    }
+
+    /// The preview of a screenshot that a request took when `latest` was `seen`: none where a capture was asked for
+    /// since. Closing an earlier preview does not end it.
+    pub fn follow(&self, seen: u64) -> Option<Asked> {
+        let number = seen + 1;
+        self.asked
+            .compare_exchange(seen, number, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()?;
+        Some(Asked {
+            number,
+            closed: None,
+        })
+    }
+
+    /// The Studio was closed.
+    pub fn close(&self) {
+        self.closed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// A scroll capture: asked for as with `ask`, and until `scrolled` "New capture" only ends it.
+    pub fn scroll(&self) -> Asked {
+        let asked = self.ask();
+        self.scrolling.store(asked.number, Ordering::SeqCst);
+        asked
+    }
+
+    /// The scroll capture is over.
+    pub fn scrolled(&self, asked: Asked) {
+        let _ =
+            self.scrolling
+                .compare_exchange(asked.number, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    /// "New capture" while a window is scrolled ends the scrolling, as its key does in the app: what it has is the
+    /// picture, and no screenshot is taken. False when nothing is scrolled.
+    pub fn finish_scroll(&self) -> bool {
+        let number = self.scrolling.load(Ordering::SeqCst);
+        let scrolls = number != 0 && number == self.latest();
+        if scrolls {
+            self.finishing.store(number, Ordering::SeqCst);
+        }
+        scrolls
+    }
+
+    /// Whether "New capture" ended this scroll capture.
+    pub fn finishing(&self, asked: Asked) -> bool {
+        self.finishing.load(Ordering::SeqCst) == asked.number
+    }
+
+    pub fn ended(&self, asked: Asked) -> bool {
+        self.latest() != asked.number
+            || asked
+                .closed
+                .is_some_and(|closed| self.closed.load(Ordering::SeqCst) != closed)
+    }
+}
+
+/// A picture that was taken is copied as the settings say (`capture.autoCopy`); then whether Capture Studio opens with
+/// it (`capture.openStudio`). `ended` says that Esc, "stop", the Studio's closing or a later capture ended it, which
+/// may come while it is copied: nothing more is done with it then.
+pub fn hand_over(
+    settings: &Value,
+    platform: &dyn Platform,
+    picture: &Picture,
+    read_only: &dyn Fn() -> bool,
+    ended: &dyn Fn() -> bool,
+) -> bool {
+    if ended() {
+        return false;
+    }
+    let capture = &settings["capture"];
+    if capture["autoCopy"] == true
+        && !read_only()
+        && let Err(error) = platform.copy_image(&picture.png)
+    {
+        eprintln!("The screenshot could not be copied: {}", error.message);
+    }
+    capture["openStudio"] != false && !ended()
+}
+
 /// A scroll capture's long picture, as it was kept.
 #[derive(Debug)]
 pub struct Long {
@@ -103,8 +216,71 @@ pub fn keep_long(
         && let Err(error) = platform.copy_image(&picture.png)
     {
         eprintln!("The long picture could not be copied: {}", error.message);
+        // The clipboard still holds what was there before.
+        platform.notify("Screenshot not copied", "Use Copy in the preview.");
     }
     Long { saved, unsaved }
+}
+
+/// Capture Studio closes an idle preview after `capture.dismissAfterSeconds` (0: never), as the app does: the time
+/// starts when the page shows it, starts again with what the user does, and is held while they work at it (a menu, an
+/// edit) or another capture runs. Times are milliseconds of one clock.
+#[derive(Debug, Default)]
+pub struct Dismiss {
+    /// How long an idle preview stays; 0 while there is none to close.
+    after: u64,
+    busy: bool,
+    held: u32,
+    due: Option<u64>,
+}
+
+impl Dismiss {
+    pub fn arm(&mut self, seconds: u64, now: u64) {
+        self.after = seconds.saturating_mul(1000);
+        self.busy = false;
+        self.restart(now);
+    }
+
+    pub fn activity(&mut self, busy: bool, now: u64) {
+        self.busy = busy;
+        self.restart(now);
+    }
+
+    /// Another capture runs: the preview stays until `release`.
+    pub fn hold(&mut self) {
+        self.held += 1;
+        self.due = None;
+    }
+
+    pub fn release(&mut self, now: u64) {
+        self.held = self.held.saturating_sub(1);
+        self.restart(now);
+    }
+
+    /// The preview is closed or replaced.
+    pub fn disarm(&mut self) {
+        self.after = 0;
+        self.due = None;
+    }
+
+    /// How long until it is due; none while there is nothing to wait for.
+    pub fn wait(&self, now: u64) -> Option<u64> {
+        self.due.map(|due| due.saturating_sub(now))
+    }
+
+    /// Whether it is due now. It fires once.
+    pub fn fire(&mut self, now: u64) -> bool {
+        let due = self.due.is_some_and(|due| now >= due);
+        if due {
+            self.disarm();
+        }
+        due
+    }
+
+    fn restart(&mut self, now: u64) {
+        let idle = self.after > 0 && !self.busy && self.held == 0;
+        self.due = idle.then(|| now.saturating_add(self.after));
+    }
 }
 
 /// The picture that is open in Capture Studio.

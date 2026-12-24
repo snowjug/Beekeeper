@@ -6,14 +6,14 @@ use std::time::Duration;
 use beekeeper_core::actions::{
     Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
 };
-use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps, windows_builtins};
+use beekeeper_core::apps::{AppKind, InstalledApp, windows_builtins};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::ScrollSystem;
 use serde_json::Value;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
-    DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
@@ -31,16 +31,17 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GW_OWNER, GetClassNameW, GetCursorPos, GetForegroundWindow,
-    GetWindow, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, PostMessageW, SC_CLOSE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
-    ShowWindow, WM_SYSCOMMAND,
+    EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetCursorPos,
+    GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SC_CLOSE,
+    SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WM_SYSCOMMAND,
 };
 
-use crate::process::{run, spawn};
+use crate::process::{run, spawn, stopped};
 use crate::typing::TypingSystem;
 use crate::{
-    Front, SystemPlatform, apps, parse, powershell, screen, windows_scroll, windows_typing,
+    Front, SystemPlatform, apps, parse, powershell, screen, shortcut, windows_scroll,
+    windows_typing,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -95,14 +96,19 @@ pub(crate) fn open_file(path: &Path) -> bool {
 pub(crate) fn reveal(path: &Path) -> bool {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     // Explorer reads "/select," and the quoted path as they are written.
-    Command::new(PathBuf::from(root).join("explorer.exe"))
-        .raw_arg(format!("/select,\"{}\"", path.display()))
-        .spawn()
-        .is_ok()
+    !stopped()
+        && Command::new(PathBuf::from(root).join("explorer.exe"))
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn()
+            .is_ok()
 }
 
-/// Opens `target` as a double-click does, a program in `directory` when one is given; false when Windows refused.
+/// Opens `target` as a double-click does, a program in `directory` when one is given; false when Windows refused, and
+/// for a stopped request.
 fn shell_open(target: &str, directory: Option<&str>) -> bool {
+    if stopped() {
+        return false;
+    }
     let (verb, file) = (wide("open"), wide(target));
     let directory = directory.map(wide);
     // SAFETY: the strings end with a zero and live through the call; the other arguments may be null.
@@ -269,8 +275,10 @@ fn locate(program: &str) -> Option<PathBuf> {
     .find(|path| path.exists())
 }
 
-/// The built-ins, the Start menu's shortcuts and the packaged apps; false when the last could not be listed.
-pub(crate) fn installed_apps(data_dir: &Path) -> (Vec<InstalledApp>, bool) {
+/// The built-ins and the Start menu's shortcuts, and apart from them the packaged apps, which may fail to list.
+pub(crate) fn installed_apps(
+    data_dir: &Path,
+) -> (Vec<InstalledApp>, Result<Vec<InstalledApp>, SystemError>) {
     let builtins = windows_builtins()
         .into_iter()
         .filter(|builtin| !builtin.removable || locate(&builtin.target).is_some())
@@ -280,15 +288,9 @@ pub(crate) fn installed_apps(data_dir: &Path) -> (Vec<InstalledApp>, bool) {
         .filter_map(|name| std::env::var_os(name).filter(|folder| !folder.is_empty()))
         .map(|folder| PathBuf::from(folder).join("Microsoft\\Windows\\Start Menu\\Programs"))
         .collect();
-    let (packaged, complete) = match packaged_apps(data_dir) {
-        Ok(packaged) => (packaged, true),
-        Err(error) => {
-            eprintln!("The packaged apps could not be listed: {}", error.message);
-            (Vec::new(), false)
-        }
-    };
-    let all = builtins.chain(apps::shortcuts(&roots)).chain(packaged);
-    (merge_apps(all), complete)
+    let packaged = packaged_apps(data_dir);
+    let others = builtins.chain(apps::shortcuts(&roots)).collect();
+    (others, packaged)
 }
 
 /// Opens an app as a double click does (Explorer), which also opens packaged apps and the system's addresses.
@@ -300,13 +302,10 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
         )
     };
     let file = match app.kind {
-        AppKind::Shortcut if !Path::new(&app.target).exists() => {
-            return Err(SystemError::new(
-                ErrorKind::NotFound,
-                format!("The shortcut for {} no longer exists.", app.name),
-            ));
+        AppKind::Shortcut => {
+            shortcut::checked(app)?;
+            app.target.clone()
         }
-        AppKind::Shortcut => app.target.clone(),
         AppKind::Packaged => format!("shell:AppsFolder\\{}", app.target),
         // "ms-settings:" and "shell:Downloads" are addresses; a program is opened by its whole path.
         AppKind::Builtin if app.target.contains(':') => app.target.clone(),
@@ -555,17 +554,28 @@ pub(crate) fn app_pid(window: HWND) -> u32 {
     core.pid
 }
 
-/// Stops at the first window of the program that a user sees: shown (a minimized one too), owned by none, titled.
+/// What `parse::is_app_window` reads of a window.
+fn looks(window: HWND) -> parse::WindowLooks {
+    let mut cloaked = 0u32;
+    // SAFETY: the handle may be gone, which these answer; the value is written into the four bytes given.
+    unsafe {
+        let asked =
+            DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast(), 4);
+        parse::WindowLooks {
+            visible: IsWindowVisible(window) != 0,
+            owned: !GetWindow(window, GW_OWNER).is_null(),
+            ex_style: GetWindowLongW(window, GWL_EXSTYLE) as u32,
+            cloaked: if asked >= 0 { cloaked } else { 0 },
+            titled: GetWindowTextLengthW(window) > 0,
+        }
+    }
+}
+
+/// Stops at the first window of the program that a user sees (a minimized one too), as the list of windows has them.
 unsafe extern "system" fn window_of(window: HWND, search: LPARAM) -> i32 {
     // SAFETY: `search` is the `WindowOf` that `activate` passes, which outlives the enumeration.
     let search = unsafe { &mut *(search as *mut WindowOf) };
-    // SAFETY: the handle that the enumeration gives.
-    let seen = unsafe {
-        IsWindowVisible(window) != 0
-            && GetWindow(window, GW_OWNER).is_null()
-            && GetWindowTextLengthW(window) > 0
-    };
-    if seen && app_pid(window) == search.pid {
+    if parse::is_app_window(looks(window)) && app_pid(window) == search.pid {
         search.window = window;
         return 0;
     }

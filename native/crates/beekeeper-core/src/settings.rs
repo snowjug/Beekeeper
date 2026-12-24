@@ -2,6 +2,8 @@
 //! from the TypeScript (`gen/`); the user's file is read as `parseStoredSettings` (src/shared/settings.ts) reads it.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory};
@@ -82,6 +84,35 @@ pub fn read_stored(raw: Option<&Value>) -> Value {
         (name.clone(), section)
     });
     Value::Object(read.collect())
+}
+
+/// The settings with a page's change in them (`settings:update`, `applySettingsPatch`): each value must fit its field,
+/// fields that there are none of are left out, and the hotkeys have a channel of their own.
+pub fn patched(current: &Value, patch: &Value) -> Result<Value, String> {
+    const REFUSED: &str = "The settings don't take that.";
+    let mut next = current.clone();
+    for (name, values) in patch.as_object().ok_or(REFUSED)? {
+        let section = &SCHEMA["properties"][name.as_str()];
+        if name == "hotkeys" || section.is_null() {
+            return Err(REFUSED.to_string());
+        }
+        for (key, value) in values.as_object().ok_or(REFUSED)? {
+            let field = field(name, key);
+            if field.is_null() {
+                continue;
+            }
+            if !fits(field, value) {
+                return Err(REFUSED.to_string());
+            }
+            next[name.as_str()][key.as_str()] = value.clone();
+        }
+        next[name.as_str()] = schema::read(section, Some(&next[name.as_str()]))
+            .ok()
+            .flatten()
+            .filter(|read| refined(name, read))
+            .ok_or(REFUSED)?;
+    }
+    Ok(next)
 }
 
 /// The checks of the schema that JSON Schema cannot say (`.refine`).
@@ -335,6 +366,24 @@ fn with_restrictions(section: &str, written: Option<&Value>) -> Value {
         kept["appRules"] = Value::Array(kept_rules);
     }
     kept
+}
+
+/// The Electron app's data folder (`configureUserData`, src/main/paths.ts): BEEKEEPER_USER_DATA (`chosen`) when it is
+/// set, else Beekeeper in the system's folder of application data.
+pub fn electron_data(chosen: Option<OsString>, app_data: Option<PathBuf>) -> Option<PathBuf> {
+    chosen
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| app_data.map(|folder| folder.join("Beekeeper")))
+}
+
+/// The settings as the Rust app uses them. A browser gives microphones ids of its own for each origin, so the one that was
+/// chosen in the Electron app is none that these pages can open: they, and dictation, use the system's default one.
+pub fn for_native(mut settings: Value) -> Value {
+    if let Some(chosen) = settings.pointer_mut("/voice/micDeviceId") {
+        *chosen = json!("default");
+    }
+    settings
 }
 
 /// What the window of `role` is given: the settings window all of it, every other window the fields that its page reads.

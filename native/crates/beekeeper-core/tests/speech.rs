@@ -1,11 +1,14 @@
 //! The logic around the speech models, against the Electron app's (generated/speech-cases.json).
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
 
+use beekeeper_core::actions::{Battery, ErrorKind, Platform, SystemError, Volume};
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::speech::{
-    detect_language, hearable, language, pack_ready, packs, recording, speak_request,
-    split_for_whisper, transcribe, trim_silence, voice_sid, whisper_size,
+    Told, detect_language, hearable, language, open_mic_settings, pack_ready, packs, recording,
+    speak_request, split_for_whisper, transcribe, trim_silence, voice_sid, whisper_size,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -153,6 +156,116 @@ fn says_which_packs_are_there() {
     fs::write(folder.join("base-tokens.txt"), "cut off").expect("a change");
     assert!(!pack_ready(&root, "whisper-base"));
     fs::remove_dir_all(&root).expect("removed");
+}
+
+#[test]
+fn a_pack_installed_while_it_runs_is_told_to_the_page_before_it_listens() {
+    let root =
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("told-{}", std::process::id()));
+    let state = || json!({ "whisper-base": pack_ready(&root, "whisper-base") });
+    let mut told = Told::default();
+    // The page asks at its start, when there is no pack.
+    told.heard("assistant", &state());
+    assert_eq!(told.news("assistant", state()), None);
+
+    // The Electron app installs it meanwhile.
+    let folder = root.join("whisper-base");
+    fs::create_dir_all(&folder).expect("a folder");
+    for (name, bytes) in [
+        ("base-encoder.int8.onnx", 29_120_534),
+        ("base-decoder.int8.onnx", 130_672_026),
+        ("base-tokens.txt", 816_730),
+    ] {
+        fs::File::create(folder.join(name))
+            .and_then(|file| file.set_len(bytes))
+            .expect("a file");
+    }
+    fs::write(folder.join("pack.json"), "{}").expect("the marker");
+
+    let ready = json!({ "whisper-base": true });
+    assert_eq!(told.news("assistant", state()), Some(ready.clone()));
+    assert_eq!(told.news("assistant", state()), None);
+    // Each page heard what it heard.
+    assert_eq!(told.news("dictation", state()), Some(ready));
+    fs::remove_dir_all(&root).expect("removed");
+}
+
+/// Notes what is launched; `refuses` makes it fail.
+#[derive(Default)]
+struct Launcher {
+    launched: RefCell<Vec<(AppKind, String)>>,
+    refuses: bool,
+}
+
+impl Platform for Launcher {
+    fn open_url(&self, _: &str) -> bool {
+        false
+    }
+    fn volume(&self) -> Result<Volume, SystemError> {
+        unreachable!()
+    }
+    fn set_volume(&self, _: u8) -> Result<Volume, SystemError> {
+        unreachable!()
+    }
+    fn adjust_volume(&self, _: i16) -> Result<Volume, SystemError> {
+        unreachable!()
+    }
+    fn set_muted(&self, _: bool) -> Result<Volume, SystemError> {
+        unreachable!()
+    }
+    fn brightness(&self) -> Result<Option<u8>, SystemError> {
+        unreachable!()
+    }
+    fn set_brightness(&self, _: u8) -> Result<u8, SystemError> {
+        unreachable!()
+    }
+    fn battery(&self) -> Result<Battery, SystemError> {
+        unreachable!()
+    }
+    fn lock(&self) -> Result<(), SystemError> {
+        unreachable!()
+    }
+    fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
+        self.launched
+            .borrow_mut()
+            .push((app.kind, app.target.clone()));
+        if self.refuses {
+            return Err(SystemError::new(ErrorKind::Failed, "Refused."));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn opens_the_microphone_privacy_settings_or_says_where_they_are() {
+    for (os, page) in [
+        ("windows", "ms-settings:privacy-microphone"),
+        (
+            "macos",
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+        ),
+    ] {
+        let platform = Launcher::default();
+        assert_eq!(open_mic_settings(&platform, os), Ok(()));
+        assert_eq!(
+            *platform.launched.borrow(),
+            [(AppKind::Builtin, page.to_string())]
+        );
+    }
+
+    let platform = Launcher::default();
+    let said = open_mic_settings(&platform, "linux").expect_err("no page to open");
+    assert!(said.contains("microphone"), "{said}");
+    assert!(platform.launched.borrow().is_empty());
+
+    let refused = Launcher {
+        refuses: true,
+        ..Launcher::default()
+    };
+    assert_eq!(
+        open_mic_settings(&refused, "windows"),
+        Err("Refused.".to_string())
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run, steps};
+use super::{Outcome, Run, scheduled, steps};
 use crate::commands::this_pc;
 
 /// Keeps the encoded URL well below the 2048 character limit, even for non-Latin text.
@@ -151,6 +151,10 @@ fn refusal(text: &str, run: &Run) -> Outcome {
 /// What becomes of a request that no command read: a typed one is searched on the web; a spoken one only shows the words
 /// that were heard, with a button that searches (a television that woke Beekeeper must not open a browser).
 pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
+    // "stop the alarm" once it has rung: it is answered, and goes to no search.
+    if let Some(rung) = scheduled::rung_alarm(query, run) {
+        return rung;
+    }
     let words = query.split_whitespace().collect::<Vec<_>>().join(" ");
     let text = head(&words, MAX_QUERY);
     if text.is_empty() || this_pc::keeps_said(query) {

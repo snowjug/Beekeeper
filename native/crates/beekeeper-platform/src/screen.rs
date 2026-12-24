@@ -37,7 +37,13 @@ pub fn from_bgrx(width: u32, height: u32, pixels: &[u8]) -> Result<Picture, Syst
         .write_header()
         .and_then(|mut writer| writer.write_image_data(&rgb))
         .map_err(|_| not_captured())?;
-    Ok(Picture { png, width, height })
+    Ok(Picture {
+        png,
+        width,
+        height,
+        shows: None,
+        asked: 0,
+    })
 }
 
 /// The width and height that a PNG's header says.

@@ -23,8 +23,8 @@ pub struct Area {
 pub trait ScrollPorts {
     /// Whether the wheel at this point reaches the window that is scrolled: it is under the point and in front.
     fn reaches(&mut self, point: Point) -> bool;
-    /// A picture of the area, with what may not be taken blacked out.
-    fn grab(&mut self, area: Area) -> Result<Frame, String>;
+    /// A picture of the area; none once no picture of it may be taken.
+    fn grab(&mut self, area: Area) -> Result<Option<Frame>, String>;
     fn cursor(&mut self) -> Option<Point>;
     fn move_cursor(&mut self, point: Point);
     /// A key or a mouse button was pressed since the capture was asked for: the user is doing something.
@@ -138,24 +138,28 @@ impl Loop<'_> {
         self.taken_over
     }
 
-    /// The picture once the scrolling has come to rest.
-    fn rest(&mut self) -> Result<Frame, String> {
+    /// The picture once the scrolling has come to rest; none when no picture may be taken.
+    fn rest(&mut self) -> Result<Option<Frame>, String> {
         let area = self.request.area;
         self.ports.sleep(SETTLE_FIRST_MS);
-        let mut previous = self.ports.grab(area)?;
+        let Some(mut previous) = self.ports.grab(area)? else {
+            return Ok(None);
+        };
         // The keys are looked at between pictures too, so that a short press is not missed.
         for _ in 0..SETTLE_TRIES {
             if (self.stopped)() || self.user_acts() {
                 break;
             }
             self.ports.sleep(SETTLE_BETWEEN_MS);
-            let next = self.ports.grab(area)?;
+            let Some(next) = self.ports.grab(area)? else {
+                return Ok(None);
+            };
             if settled(&previous, &next) {
-                return Ok(next);
+                return Ok(Some(next));
             }
             previous = next;
         }
-        Ok(previous)
+        Ok(Some(previous))
     }
 
     /// Turns the wheel over the window, or says why it may not.
@@ -207,7 +211,8 @@ impl Loop<'_> {
         let area = self.request.area;
         let max_height = self.request.max_height;
         self.place(self.request.park);
-        let mut stitcher = Stitcher::new(self.rest()?);
+        let first = self.rest()?.ok_or("No picture may be taken.")?;
+        let mut stitcher = Stitcher::new(first);
         let mut scrolled = 0;
         let mut end = ScrollEnd::Limit;
         let mut notches: f64 = 1.0;
@@ -221,7 +226,10 @@ impl Loop<'_> {
                 end = why;
                 break;
             }
-            let frame = self.rest()?;
+            let Some(frame) = self.rest()? else {
+                end = ScrollEnd::Covered;
+                break;
+            };
             let expected = per_notch.unwrap_or(self.request.notch) * notches;
             match stitcher.add(frame, Some(expected)) {
                 Added::Moved(offset) => {
@@ -248,7 +256,10 @@ impl Loop<'_> {
                         end = why;
                         break;
                     }
-                    self.rest()?;
+                    if self.rest()?.is_none() {
+                        end = ScrollEnd::Covered;
+                        break;
+                    }
                     notches = if notches > 1.0 {
                         (notches / 2.0).ceil()
                     } else {

@@ -12,7 +12,7 @@ use beekeeper_core::bar::{
     theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
-use beekeeper_core::hotkeys::Accelerator;
+use beekeeper_core::hotkeys::{SHORTCUTS, shortcut_of, takes_screenshot};
 use beekeeper_core::security::own_page;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
@@ -25,7 +25,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Theme, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::desk::{self, Desk};
 use crate::dictation;
@@ -65,17 +65,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The Electron app's data folder: the Rust app starts with what the user chose and downloaded there.
 fn electron_data() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let folder = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        home.map(|h| h.join("Library").join("Application Support"))
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| home.map(|h| h.join(".config")))
-    };
-    folder.map(|f| f.join("Beekeeper"))
+    // `dirs` gives the folder that Electron calls `appData`: on Windows the known folder, also without %APPDATA%.
+    settings::electron_data(std::env::var_os("BEEKEEPER_USER_DATA"), dirs::config_dir())
 }
 
 /// The Electron app's settings file.
@@ -84,10 +75,11 @@ fn settings_file() -> Option<PathBuf> {
 }
 
 fn read_settings() -> Value {
-    match settings_file() {
+    let read = match settings_file() {
         Some(file) => documents::settings(&file).unwrap_or_else(settings::locked),
         None => settings::read_stored(None),
-    }
+    };
+    settings::for_native(read)
 }
 
 impl Shell {
@@ -285,6 +277,10 @@ pub fn show(app: &AppHandle, source: &str) {
     if let Err(error) = window.show().and_then(|()| window.set_focus()) {
         eprintln!("The bar could not be shown: {error}");
     }
+    // A pack that was installed while Beekeeper runs is heard of before the page listens.
+    if let Some(state) = app.state::<Speech>().news_for(ASSISTANT) {
+        send(app, ASSISTANT, "speech:state", state);
+    }
     // The shortcut, the tray and the wake word open it to be spoken to, where there is a model to hear with.
     let listen = matches!(source, "hotkey" | "tray" | "wake") && app.state::<Speech>().hears();
     send(
@@ -457,13 +453,19 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             if event.state() != ShortcutState::Pressed {
                 return;
             }
+            let settings = app.state::<Shell>().settings();
+            let is_pressed = |accelerator: &str| {
+                accelerator
+                    .parse::<Shortcut>()
+                    .is_ok_and(|shortcut| shortcut == *pressed)
+            };
             // Esc is registered only while a dictation can be cancelled.
             if dictation::is_escape(pressed) {
                 dictation::cancel(app, Cancel::Escape);
-            } else if dictation::shortcut(&app.state::<Shell>().settings()).as_ref()
-                == Some(pressed)
-            {
+            } else if dictation::shortcut(&settings).as_ref() == Some(pressed) {
                 dictation::toggle(app, Source::Hotkey);
+            } else if takes_screenshot(&settings, is_pressed) {
+                capture(app);
             } else {
                 on_main(app, |app| toggle(app, "hotkey"));
             }
@@ -471,14 +473,22 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
-/// The shortcuts of the settings: the assistant's and dictation's.
-const SHORTCUTS: [&str; 2] = ["assistant", "dictation"];
+/// The capture shortcut and the tray's "Capture screen": Capture Studio's "New capture", without the bar.
+fn capture(app: &AppHandle) {
+    let app = app.clone();
+    // Off the main thread: taking the picture waits for it to move the windows out of the way.
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(why) = studio::answer(&app, "capture:start", &Value::Null) {
+            desk::notify(&app, "Screenshot not taken", &why);
+        }
+    });
+}
 
 fn register_shortcut(app: &AppHandle) {
     let settings = app.state::<Shell>().settings();
     for name in SHORTCUTS {
-        let chosen = settings["hotkeys"][name].as_str().unwrap_or_default();
-        let Some(accelerator) = Accelerator::parse(chosen) else {
+        let Some(accelerator) = shortcut_of(&settings, name) else {
+            let chosen = settings["hotkeys"][name].as_str().unwrap_or_default();
             eprintln!("The {name} shortcut is not one that can be registered: {chosen}");
             continue;
         };
@@ -494,8 +504,7 @@ fn register_shortcut(app: &AppHandle) {
 /// Lets go of the shortcuts of these settings.
 fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
     for name in SHORTCUTS {
-        let chosen = settings["hotkeys"][name].as_str().unwrap_or_default();
-        if let Some(accelerator) = Accelerator::parse(chosen)
+        if let Some(accelerator) = shortcut_of(settings, name)
             && app
                 .global_shortcut()
                 .is_registered(accelerator.for_system().as_str())
@@ -510,11 +519,18 @@ fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
 
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+    let screenshot = MenuItem::with_id(app, "capture", "Capture screen", true, None::<&str>)?;
     let dictate = MenuItem::with_id(app, "dictate", "Start dictation", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&open, &dictate, &PredefinedMenuItem::separator(app)?, &quit],
+        &[
+            &open,
+            &screenshot,
+            &dictate,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
     )?;
     let mut tray = TrayIconBuilder::new()
         .tooltip("Beekeeper")
@@ -522,6 +538,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => toggle(app, "tray"),
+            "capture" => capture(app),
             "dictate" => dictation::toggle(app, Source::Tray),
             "quit" => desk::quit(app),
             _ => {}
@@ -545,6 +562,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 
 /// Settings that changed take effect at once: the shortcut, the wake word and what the pages are shown.
 pub fn apply_settings(app: &AppHandle, settings: Value) {
+    let settings = settings::for_native(settings);
     let old = app.state::<Shell>().replace_settings(settings.clone());
     if old == settings {
         return;

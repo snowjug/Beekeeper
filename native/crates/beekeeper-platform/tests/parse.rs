@@ -68,8 +68,50 @@ fn the_player_that_plays_is_commanded() {
 }
 
 #[test]
+fn a_switch_goes_only_to_a_window_that_alt_tab_shows() {
+    let shown = parse::WindowLooks {
+        visible: true,
+        owned: false,
+        ex_style: 0x0000_0100,
+        cloaked: 0,
+        titled: true,
+    };
+    assert!(parse::is_app_window(shown));
+    for window in [
+        // A suspended UWP app's frame, or a window of another virtual desktop.
+        parse::WindowLooks {
+            cloaked: 2,
+            ..shown
+        },
+        // WS_EX_TOOLWINDOW.
+        parse::WindowLooks {
+            ex_style: 0x0000_0180,
+            ..shown
+        },
+        parse::WindowLooks {
+            visible: false,
+            ..shown
+        },
+        parse::WindowLooks {
+            owned: true,
+            ..shown
+        },
+        parse::WindowLooks {
+            titled: false,
+            ..shown
+        },
+    ] {
+        assert!(!parse::is_app_window(window), "{window:?}");
+    }
+}
+
+#[test]
 fn an_unknown_windows_battery_is_no_reading() {
     assert_eq!(parse::windows_battery(255, 0, 40, u32::MAX), None);
+    // An AC line that is unknown is not "on battery"; a desktop without one is still told.
+    assert_eq!(parse::windows_battery(1, 255, 80, 3600), None);
+    let desktop = parse::windows_battery(128, 255, 255, u32::MAX).unwrap();
+    assert!(!desktop.has_battery && desktop.on_ac);
     let none = parse::windows_battery(128, 1, 255, u32::MAX).unwrap();
     assert!(!none.has_battery && none.on_ac && none.percent.is_none());
     let draining = parse::windows_battery(1, 0, 80, 3600).unwrap();

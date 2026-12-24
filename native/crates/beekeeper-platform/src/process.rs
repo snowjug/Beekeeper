@@ -29,7 +29,8 @@ pub(crate) fn unstoppable<T>(act: impl FnOnce() -> T) -> T {
     result
 }
 
-fn stopped() -> bool {
+/// Whether the request that this thread answers was stopped: nothing is started for it then.
+pub(crate) fn stopped() -> bool {
     STOPPED.with_borrow(|stopped| stopped.as_ref().is_some_and(|stopped| stopped()))
 }
 
@@ -102,20 +103,25 @@ pub(crate) fn run(program: &str, args: &[&str], timeout: Duration) -> Result<Ran
     }
 }
 
-/// Starts a program and does not wait for it: false when it could not start.
+/// Starts a program and does not wait for it: false when it could not start or the request was stopped.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn spawn(program: &str, args: &[&str]) -> bool {
-    command(program)
-        .args(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .is_ok()
+    !stopped()
+        && command(program)
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .is_ok()
 }
 
-/// Starts a program that may stay (a browser): false when it could not start or ended with a failure at once.
+/// Starts a program that may stay (a browser): false when it could not start or ended with a failure at once, and
+/// none for a stopped request.
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn start(program: &str, args: &[&str]) -> bool {
+    if stopped() {
+        return false;
+    }
     let Ok(mut child) = command(program)
         .args(args)
         .stdout(Stdio::null())
@@ -160,5 +166,12 @@ mod tests {
         );
         // Had it tried to start it, the answer would be that it is not installed.
         assert!(ran.is_err_and(|error| error.message == "Stopped."));
+    }
+
+    #[test]
+    fn a_stopped_request_starts_nothing_that_it_does_not_wait_for() {
+        let started = stopping(|| true, || [start("true", &[]), spawn("true", &[])]);
+        assert_eq!(started, [false, false]);
+        assert_eq!([start("true", &[]), spawn("true", &[])], [true, true]);
     }
 }

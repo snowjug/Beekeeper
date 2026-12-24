@@ -2,10 +2,10 @@
 //! downloaded and sherpa-onnx beside the program (or BEEKEEPER_SHERPA_LIB and BEEKEEPER_SPEECH_MODELS).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use beekeeper_core::speech::{SpeakRequest, voice_sid};
+use beekeeper_core::speech::{SpeakRequest, Told, voice_sid};
 use beekeeper_speech::engine::{Engine, idle_after, threads};
 use beekeeper_speech::sherpa::LIBRARY_NAME;
 use serde_json::{Value, json};
@@ -16,7 +16,10 @@ use crate::shell::Shell;
 /// How often idle models are looked for, at most.
 const LOOK: Duration = Duration::from_secs(30);
 
-pub struct Speech(Arc<Engine>);
+pub struct Speech {
+    engine: Arc<Engine>,
+    told: Mutex<Told>,
+}
 
 impl Speech {
     pub fn open(electron_data: Option<&Path>) -> Self {
@@ -53,23 +56,39 @@ impl Speech {
         if let Err(error) = reaper {
             eprintln!("Speech models stay loaded: {error}");
         }
-        Speech(engine)
+        Speech {
+            engine,
+            told: Mutex::default(),
+        }
     }
 
-    pub fn status(&self) -> Value {
-        self.0.status()
+    fn told(&self) -> MutexGuard<'_, Told> {
+        self.told.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `speech:status`, which `page` asked for.
+    pub fn status_for(&self, page: &str) -> Value {
+        let state = self.engine.status();
+        self.told().heard(page, &state);
+        state
+    }
+
+    /// The state to send `page`, when it changed since the page heard of it: packs that the Electron app installs or
+    /// removes while Beekeeper runs.
+    pub fn news_for(&self, page: &str) -> Option<Value> {
+        self.told().news(page, self.engine.status())
     }
 
     /// Whether what is said to the bar can be turned into text.
     pub fn hears(&self) -> bool {
-        self.0.can_hear()
+        self.engine.can_hear()
     }
 
     /// Loads in the background what the page says it will need.
     pub fn preload(&self, input: &Value, settings: &Value) {
         let (tts, stt) = (input["tts"] == true, input["stt"] == true);
         let preferred = preferred(settings);
-        let engine = Arc::clone(&self.0);
+        let engine = Arc::clone(&self.engine);
         let spawned = std::thread::Builder::new()
             .name("speech-preload".into())
             .spawn(move || engine.preload(tts, stt, &preferred));
@@ -99,10 +118,12 @@ pub fn synthesize(app: &AppHandle, request: &SpeakRequest) -> Result<Vec<u8>, St
             .as_f64()
             .map_or(1.0, |s| s as f32)
     });
-    let spoken =
-        app.state::<Speech>()
-            .0
-            .synthesize(&request.text, request.lang, voice_sid(voice), speed)?;
+    let spoken = app.state::<Speech>().engine.synthesize(
+        &request.text,
+        request.lang,
+        voice_sid(voice),
+        speed,
+    )?;
     let about = json!({ "format": "f32", "sampleRate": spoken.sample_rate,
         "durationMs": spoken.duration_ms, "engine": "natural", "lang": spoken.lang,
         "elapsedMs": spoken.elapsed_ms })
@@ -128,10 +149,10 @@ pub fn transcribe(
     let language = language
         .or_else(|| settings["voice"]["language"].as_str())
         .unwrap_or("auto");
-    let heard = app
-        .state::<Speech>()
-        .0
-        .transcribe(samples, language, &preferred(&settings))?;
+    let heard =
+        app.state::<Speech>()
+            .engine
+            .transcribe(samples, language, &preferred(&settings))?;
     Ok(
         json!({ "text": heard.text, "lang": heard.lang, "model": heard.model,
         "durationMs": heard.duration_ms, "audioMs": heard.audio_ms }),

@@ -8,7 +8,7 @@ use crate::apps::rank_apps;
 use crate::commands::normalize::normalize;
 use crate::commands::this_pc::{keeps_said, mask_quotes};
 use crate::commands::web::js::{self, patterns};
-use crate::commands::web::split_step;
+use crate::commands::web::{asks_how, split_step};
 use crate::commands::{self, Context, Intent};
 use crate::processes::match_processes;
 
@@ -39,8 +39,6 @@ const APP_MATCH: f64 = 0.75;
 patterns! {
     // A step whose object is what the search found ("email them to sam"): the search and that step are one request.
     OF_WHAT_WAS_FOUND = r"(?i)^[\w-]+(?:\s+(?:me|us))?(?:\s+(?:all|both|some|a\s+copy)(?:\s+of)?)?(?:\s+(?:about|to|with|on))?\s+(?:it|them|those|these|(?:that|this)(?!\s+(?:window|app|tab|pc|computer|screen|timer|alarm|reminder|note|stopwatch|volume|brightness|sound|music|song|video|track)\b)|the\s+(?:(?:first|second|third|top|best|last)\s+)?(?:results?|ones?|links?|pages?))\b";
-    // A search of how something is done.
-    HOW_TO = r"(?i)\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b";
 }
 
 /// A search and the step that it goes on to.
@@ -98,7 +96,7 @@ pub(super) fn search_and_step(
     }
     let refers = js::test(&OF_WHAT_WAS_FOUND, &normalize(split.step).text);
     // A quoted title ("How to Train Your Dragon") asks no how.
-    let how_to = split.bare && js::test(&HOW_TO, &mask_quotes(&normalize(split.head).text));
+    let how_to = split.bare && asks_how(&mask_quotes(&normalize(split.head).text));
     let one_request = !adds_here(&step) && (how_to || refers);
     // A timer's words stay here too: it may be given a name.
     if one_request && !KEPT_FROM_MODELS.contains(&step.id) && step.id != "timer" {

@@ -11,7 +11,9 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::studio::{Session, Taken, keep_long, new_capture};
+use beekeeper_core::studio::{
+    Captures, Dismiss, Session, Taken, hand_over, keep_long, new_capture,
+};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -29,8 +31,12 @@ struct Fake {
     browser_app: bool,
     /// Two apps with names of five words are installed too.
     long_named_apps: bool,
+    /// The Store's apps could not be listed.
+    unlisted: bool,
     /// Stops while a picture is saved, which then cannot be taken away.
     stuck: Option<Stops>,
+    /// The clipboard refuses pictures.
+    no_copy: bool,
 }
 
 impl Fake {
@@ -160,6 +166,8 @@ impl Platform for Fake {
             png: vec![1],
             width: 1920,
             height: 1080,
+            shows: None,
+            asked: 0,
         })
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
@@ -189,7 +197,10 @@ impl Platform for Fake {
     }
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         self.note("copy".into());
-        Ok(())
+        match self.no_copy {
+            true => Err(SystemError::new(ErrorKind::Failed, "In use.")),
+            false => Ok(()),
+        }
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
@@ -214,6 +225,10 @@ impl Platform for Fake {
             apps.push(shortcut("Review Suite Dashboard Enterprise Beta"));
         }
         Ok(apps)
+    }
+    fn apps_unlisted(&self) -> Option<SystemError> {
+        self.unlisted
+            .then(|| SystemError::new(ErrorKind::Failed, "The Store apps could not be listed."))
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
@@ -681,6 +696,36 @@ fn a_how_to_search_deletes_no_note_and_searches_only_the_question() {
 }
 
 #[test]
+fn a_rung_alarm_and_short_answers_are_understood() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    for stop in [
+        "stop the alarm",
+        "stop the alarm now",
+        "hey, stop the alarm",
+    ] {
+        let quiet = send(&fake, &kept, stop, &json!({}));
+        assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing", "{stop}");
+    }
+    for (answer, minutes) in [("five", 5), ("hey, five", 5), ("ten minutes now", 10)] {
+        send(&fake, &kept, "set a timer", &json!({}));
+        let timer = send(&fake, &kept, answer, &json!({}));
+        let speech = format!("Timer set for {minutes} minutes");
+        assert_eq!(timer["speech"], speech, "{answer}");
+    }
+    for answer in ["tomorrow morning", "make it tomorrow morning"] {
+        send(&fake, &kept, "remind me to call mom", &json!({}));
+        let reminder = send(&fake, &kept, answer, &json!({}));
+        let speech = reminder["speech"].as_str().unwrap();
+        assert!(
+            speech.contains("tomorrow at 9:00 AM"),
+            "{answer}: {reminder}"
+        );
+    }
+    assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
 fn dark_mode_is_set_and_toggled() {
     let fake = Fake::default();
     let kept = Kept::default();
@@ -723,6 +768,8 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
         png: vec![1],
         width: 1,
         height: 2,
+        shows: None,
+        asked: 0,
     };
     let settings = json!({ "capture": { "autoCopy": true } });
     // Read-only mode came on while it scrolled.
@@ -742,6 +789,132 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
 }
 
 #[test]
+fn an_idle_preview_closes_after_the_set_time() {
+    let mut dismiss = Dismiss::default();
+    dismiss.arm(3, 1_000);
+    assert_eq!(dismiss.wait(1_000), Some(3_000));
+    assert!(!dismiss.fire(3_999));
+    // What the user does starts the time again.
+    dismiss.activity(false, 3_500);
+    assert!(!dismiss.fire(4_000));
+    assert!(dismiss.fire(6_500));
+    assert!(!dismiss.fire(10_000));
+    // Closed or replaced, or never: nothing is due.
+    dismiss.arm(3, 0);
+    dismiss.disarm();
+    assert_eq!(dismiss.wait(0), None);
+    dismiss.arm(0, 0);
+    assert_eq!(dismiss.wait(0), None);
+}
+
+#[test]
+fn a_preview_stays_while_it_is_worked_at_or_another_capture_runs() {
+    let mut dismiss = Dismiss::default();
+    dismiss.arm(1, 0);
+    // A menu or an edit is open.
+    dismiss.activity(true, 500);
+    assert!(!dismiss.fire(60_000));
+    dismiss.activity(false, 60_000);
+    assert!(dismiss.fire(61_000));
+    // A scroll capture or "New capture" runs.
+    dismiss.arm(1, 0);
+    dismiss.hold();
+    dismiss.activity(false, 500);
+    assert!(!dismiss.fire(60_000));
+    dismiss.release(60_000);
+    assert!(!dismiss.fire(60_999));
+    assert!(dismiss.fire(61_000));
+}
+
+#[test]
+fn a_long_picture_that_cannot_be_copied_is_said_so() {
+    let fake = Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 2,
+        shows: None,
+        asked: 0,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    let kept = keep_long(&settings, &fake, "Long", &picture, &|| false);
+    assert_eq!(kept.saved.as_deref(), Some("/pictures/Long.png"));
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "save Long",
+            "copy",
+            "notify Screenshot not copied: Use Copy in the preview."
+        ]
+    );
+}
+
+#[test]
+fn a_capture_ended_while_it_is_copied_is_not_opened() {
+    let fake = Fake::default();
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 1,
+        shows: None,
+        asked: 0,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    // Esc, "stop", closing the Studio or a later capture while it is copied.
+    let while_copied = || !fake.log.borrow().is_empty();
+    assert!(!hand_over(
+        &settings,
+        &fake,
+        &picture,
+        &|| false,
+        &while_copied
+    ));
+    assert_eq!(*fake.log.borrow(), ["copy"]);
+    // Ended before: not even copied.
+    fake.log.borrow_mut().clear();
+    assert!(!hand_over(&settings, &fake, &picture, &|| false, &|| true));
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+    assert!(hand_over(&settings, &fake, &picture, &|| false, &|| false));
+}
+
+#[test]
+fn a_later_capture_or_closing_the_studio_ends_a_capture() {
+    let captures = Captures::default();
+    // A screenshot is asked for by voice and taken, then "New capture": the voice one does not replace it.
+    let seen = captures.latest();
+    let newer = captures.ask();
+    assert!(captures.follow(seen).is_none());
+    assert!(!captures.ended(newer));
+    // One taken after it takes its place.
+    let voice = captures.follow(captures.latest()).unwrap();
+    assert!(captures.ended(newer));
+    // Closing an earlier preview ends "New capture", not the voice screenshot's preview.
+    captures.close();
+    assert!(!captures.ended(voice));
+    let asked = captures.ask();
+    assert!(captures.ended(voice));
+    captures.close();
+    assert!(captures.ended(asked));
+}
+
+#[test]
+fn new_capture_during_a_scroll_capture_ends_it_and_takes_none() {
+    let captures = Captures::default();
+    assert!(!captures.finish_scroll());
+    let scroll = captures.scroll();
+    assert!(!captures.finishing(scroll));
+    // The screenshot key: the scrolling ends with what it has, and nothing supersedes it.
+    assert!(captures.finish_scroll());
+    assert!(captures.finishing(scroll));
+    assert!(!captures.ended(scroll));
+    captures.scrolled(scroll);
+    assert!(!captures.finish_scroll());
+}
+
+#[test]
 fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
     let fake = Fake::default();
     let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
@@ -749,6 +922,8 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         png: png(0),
         width: 1,
         height: 1,
+        shows: None,
+        asked: 0,
     };
     let saved = Some("/pictures/shot.png".to_string());
     let mut session = Session::new("s".to_string(), picture, saved, NOW);
@@ -906,6 +1081,22 @@ fn an_offered_apps_button_still_means_it_after_other_requests_and_is_never_searc
     let old = send_from(&fake, &kept, "chip", &text, &json!({}));
     assert_eq!(old["cards"][0]["title"], "I can't find that app any more");
     assert_eq!(fake.log.borrow().len(), 1);
+}
+
+#[test]
+fn an_app_is_not_called_absent_while_some_could_not_be_listed() {
+    let fake = Fake {
+        unlisted: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let missing = send(&fake, &kept, "open zzqxv", &json!({}));
+    assert_eq!(
+        missing["cards"][0]["title"], "I couldn't look through your apps",
+        "{missing}"
+    );
+    send(&fake, &kept, "open chrome", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["launch Google Chrome.lnk"]);
 }
 
 #[test]

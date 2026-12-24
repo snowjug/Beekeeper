@@ -3,6 +3,7 @@
 
 use crate::apps::InstalledApp;
 use crate::processes::RunningProcess;
+use crate::scroll::service::Shown;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -132,6 +133,10 @@ pub trait Platform {
             "Apps can't be listed here yet.",
         ))
     }
+    /// Why apps may be missing from the last `installed_apps`, when some could not be listed.
+    fn apps_unlisted(&self) -> Option<SystemError> {
+        None
+    }
     /// Plays, pauses, stops or skips what plays.
     fn control_media(&self, _action: MediaAction) -> Result<MediaOutcome, SystemError> {
         Err(SystemError::new(
@@ -225,6 +230,10 @@ pub struct Picture {
     pub png: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    /// What it shows, where that could be told as it was taken.
+    pub shows: Option<Shown>,
+    /// The latest capture for Capture Studio that had been asked for when it was taken.
+    pub asked: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
