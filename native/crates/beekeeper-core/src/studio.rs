@@ -189,6 +189,67 @@ pub fn keep_long(
     Long { saved, unsaved }
 }
 
+/// Capture Studio closes an idle preview after `capture.dismissAfterSeconds` (0: never), as the app does: the time
+/// starts when the page shows it, starts again with what the user does, and is held while they work at it (a menu, an
+/// edit) or another capture runs. Times are milliseconds of one clock.
+#[derive(Debug, Default)]
+pub struct Dismiss {
+    /// How long an idle preview stays; 0 while there is none to close.
+    after: u64,
+    busy: bool,
+    held: u32,
+    due: Option<u64>,
+}
+
+impl Dismiss {
+    pub fn arm(&mut self, seconds: u64, now: u64) {
+        self.after = seconds.saturating_mul(1000);
+        self.busy = false;
+        self.restart(now);
+    }
+
+    pub fn activity(&mut self, busy: bool, now: u64) {
+        self.busy = busy;
+        self.restart(now);
+    }
+
+    /// Another capture runs: the preview stays until `release`.
+    pub fn hold(&mut self) {
+        self.held += 1;
+        self.due = None;
+    }
+
+    pub fn release(&mut self, now: u64) {
+        self.held = self.held.saturating_sub(1);
+        self.restart(now);
+    }
+
+    /// The preview is closed or replaced.
+    pub fn disarm(&mut self) {
+        self.after = 0;
+        self.due = None;
+    }
+
+    /// How long until it is due; none while there is nothing to wait for.
+    pub fn wait(&self, now: u64) -> Option<u64> {
+        self.due.map(|due| due.saturating_sub(now))
+    }
+
+    /// Whether it is due now. It fires once.
+    pub fn fire(&mut self, now: u64) -> bool {
+        let due = self.due.is_some_and(|due| now >= due);
+        if due {
+            self.disarm();
+        }
+        due
+    }
+
+    fn restart(&mut self, now: u64) {
+        let idle = self.after > 0 && !self.busy && self.held == 0;
+        self.due = idle.then(|| now.saturating_add(self.after));
+    }
+}
+
 /// The picture that is open in Capture Studio.
 #[derive(Debug, Clone)]
 pub struct Session {

@@ -1,6 +1,8 @@
 //! Capture Studio's window: the Electron app's page over the screen that was taken, with the picture in memory.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, Once, OnceLock, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -9,7 +11,7 @@ use beekeeper_core::bar::{HideReason, Rect, pick_screen};
 use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
-use beekeeper_core::studio::{Session, Taken, hand_over, keep_long, new_capture, result};
+use beekeeper_core::studio::{Dismiss, Session, Taken, hand_over, keep_long, new_capture, result};
 use beekeeper_platform::{SystemPlatform, picture_of, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
@@ -45,11 +47,132 @@ fn target_of(picture: &Picture) -> Option<&Target> {
 #[derive(Default)]
 pub struct Studio {
     open: Mutex<Option<Open>>,
+    /// Closes an idle preview; `dismissal_changed` wakes its clock, which the first preview starts.
+    dismiss: Mutex<Dismiss>,
+    dismissal_changed: Condvar,
+    clock: Once,
+    started: OnceLock<Instant>,
 }
 
 impl Studio {
     fn lock(&self) -> MutexGuard<'_, Option<Open>> {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn dismiss(&self) -> MutexGuard<'_, Dismiss> {
+        self.dismiss.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The milliseconds of the dismiss clock.
+    fn now(&self) -> u64 {
+        let started = self.started.get_or_init(Instant::now);
+        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn dismissal(&self, change: impl FnOnce(&mut Dismiss, u64)) {
+        change(&mut self.dismiss(), self.now());
+        self.dismissal_changed.notify_all();
+    }
+}
+
+/// The preview does not close by itself while another capture runs.
+struct Held(AppHandle);
+
+impl Held {
+    fn new(app: &AppHandle) -> Self {
+        app.state::<Studio>().dismissal(|dismiss, _| dismiss.hold());
+        Held(app.clone())
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0
+            .state::<Studio>()
+            .dismissal(|dismiss, now| dismiss.release(now));
+    }
+}
+
+/// How long the page has to leave before an idle preview is closed anyway (`CLOSE_FALLBACK_MS`).
+const CLOSE_FALLBACK: Duration = Duration::from_millis(500);
+
+/// Starts the idle time of the preview that the page shows (`capture.dismissAfterSeconds`).
+fn arm(app: &AppHandle) {
+    let seconds = app.state::<Shell>().settings()["capture"]["dismissAfterSeconds"]
+        .as_u64()
+        .unwrap_or(0);
+    let studio = app.state::<Studio>();
+    studio.clock.call_once(|| {
+        let app = app.clone();
+        let clock = thread::Builder::new()
+            .name("studio-dismiss".into())
+            .spawn(move || run_dismissal(&app));
+        if let Err(error) = clock {
+            eprintln!("The preview will not close by itself: {error}");
+        }
+    });
+    studio.dismissal(|dismiss, now| dismiss.arm(seconds, now));
+}
+
+/// Closes each preview whose idle time is over, until the app ends.
+fn run_dismissal(app: &AppHandle) {
+    let studio = app.state::<Studio>();
+    let mut dismiss = studio.dismiss();
+    loop {
+        let now = studio.now();
+        if dismiss.fire(now) {
+            drop(dismiss);
+            expire(app);
+            dismiss = studio.dismiss();
+            continue;
+        }
+        let changed = &studio.dismissal_changed;
+        dismiss = match dismiss.wait(now) {
+            Some(ms) => {
+                changed
+                    .wait_timeout(dismiss, Duration::from_millis(ms))
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0
+            }
+            None => changed
+                .wait(dismiss)
+                .unwrap_or_else(PoisonError::into_inner),
+        };
+    }
+}
+
+/// The idle preview leaves as it does on Esc; one whose page does not answer is closed anyway.
+fn expire(app: &AppHandle) {
+    let id = app
+        .state::<Studio>()
+        .lock()
+        .as_ref()
+        .map(|open| open.session.id.clone());
+    let Some(id) = id else {
+        return;
+    };
+    shell::send(app, STUDIO, "studio:cancel", json!({ "reason": "api" }));
+    thread::sleep(CLOSE_FALLBACK);
+    shell::on_main(app, move |app| {
+        let studio = app.state::<Studio>();
+        let mut open = studio.lock();
+        if open.as_ref().is_some_and(|open| open.session.id == id) {
+            close(app, &mut open);
+        }
+    });
+}
+
+/// Closes the open preview.
+fn close(app: &AppHandle, open: &mut Option<Open>) {
+    *open = None;
+    app.state::<Studio>()
+        .dismissal(|dismiss, _| dismiss.disarm());
+    // A "New capture" that still runs does not bring it back.
+    app.state::<SystemPlatform>().captures().close();
+    if let Some(window) = app.get_webview_window(STUDIO)
+        && let Err(error) = window.hide()
+    {
+        eprintln!("The preview could not be closed: {error}");
     }
 }
 
@@ -110,6 +233,7 @@ fn open(
             return Ok(());
         }
         *current = Some(open);
+        studio.dismissal(|dismiss, _| dismiss.disarm());
     }
     // A page that is there listens; a new one asks for the session when it starts.
     if app.get_webview_window(STUDIO).is_some() {
@@ -230,23 +354,21 @@ pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
             if ours
                 && let Some(open) = open.as_ref()
                 && let Some(window) = app.get_webview_window(STUDIO)
-                && let Err(error) = show(&window, open.area)
             {
-                eprintln!("The preview could not be shown: {error}");
+                if let Err(error) = show(&window, open.area) {
+                    eprintln!("The preview could not be shown: {error}");
+                }
+                arm(app);
             }
             Value::Null
         }
-        "studio:activity" => Value::Null,
+        "studio:activity" => {
+            studio.dismissal(|dismiss, now| dismiss.activity(input["busy"] == true, now));
+            Value::Null
+        }
         "studio:close" => {
             if ours {
-                *open = None;
-                // A "New capture" that still runs does not bring it back.
-                app.state::<SystemPlatform>().captures().close();
-                if let Some(window) = app.get_webview_window(STUDIO)
-                    && let Err(error) = window.hide()
-                {
-                    eprintln!("The preview could not be closed: {error}");
-                }
+                close(app, &mut open);
             }
             Value::Null
         }
@@ -344,6 +466,7 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
         return result(false, "Read-only mode is on");
     }
     // A new capture, closing the Studio, Esc, "stop" or read-only mode ends it.
+    let _held = Held::new(app);
     let platform = app.state::<SystemPlatform>();
     let asked = platform.captures().ask();
     let ticket = app.state::<Desk>().stops.confirmed();
@@ -432,6 +555,7 @@ fn open_long(app: &AppHandle, picture: &Picture, settings: &Value, ended: &dyn F
 
 /// "New capture": a screenshot of the screen under the pointer, saved and previewed as the settings say.
 fn take(app: &AppHandle) -> Result<(), String> {
+    let _held = Held::new(app);
     let platform = app.state::<SystemPlatform>();
     let asked = platform.captures().ask();
     let ticket: Ticket = app.state::<Desk>().stops.confirmed();

@@ -11,7 +11,9 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::studio::{Captures, Session, Taken, hand_over, keep_long, new_capture};
+use beekeeper_core::studio::{
+    Captures, Dismiss, Session, Taken, hand_over, keep_long, new_capture,
+};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -769,6 +771,44 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
     fake.log.borrow_mut().clear();
     keep_long(&settings, &fake, "Long", &picture, &|| false);
     assert_eq!(*fake.log.borrow(), ["save Long", "copy"]);
+}
+
+#[test]
+fn an_idle_preview_closes_after_the_set_time() {
+    let mut dismiss = Dismiss::default();
+    dismiss.arm(3, 1_000);
+    assert_eq!(dismiss.wait(1_000), Some(3_000));
+    assert!(!dismiss.fire(3_999));
+    // What the user does starts the time again.
+    dismiss.activity(false, 3_500);
+    assert!(!dismiss.fire(4_000));
+    assert!(dismiss.fire(6_500));
+    assert!(!dismiss.fire(10_000));
+    // Closed or replaced, or never: nothing is due.
+    dismiss.arm(3, 0);
+    dismiss.disarm();
+    assert_eq!(dismiss.wait(0), None);
+    dismiss.arm(0, 0);
+    assert_eq!(dismiss.wait(0), None);
+}
+
+#[test]
+fn a_preview_stays_while_it_is_worked_at_or_another_capture_runs() {
+    let mut dismiss = Dismiss::default();
+    dismiss.arm(1, 0);
+    // A menu or an edit is open.
+    dismiss.activity(true, 500);
+    assert!(!dismiss.fire(60_000));
+    dismiss.activity(false, 60_000);
+    assert!(dismiss.fire(61_000));
+    // A scroll capture or "New capture" runs.
+    dismiss.arm(1, 0);
+    dismiss.hold();
+    dismiss.activity(false, 500);
+    assert!(!dismiss.fire(60_000));
+    dismiss.release(60_000);
+    assert!(!dismiss.fire(60_999));
+    assert!(dismiss.fire(61_000));
 }
 
 #[test]
