@@ -90,7 +90,10 @@ struct Watched<'a> {
     system: &'a mut dyn ScrollSystem,
     tapped: bool,
     target: &'a Target,
-    settings: &'a Value,
+    /// The settings as they are now: Guardian's may change while it goes on.
+    settings: &'a dyn Fn() -> Value,
+    /// The window of the picture as it was last seen.
+    window: Option<ScreenWindow>,
 }
 
 impl Watched<'_> {
@@ -109,7 +112,7 @@ impl Watched<'_> {
         }
     }
 
-    /// The target on screen now, when it is still the one of the picture and may be touched.
+    /// The target on screen now, when it is still the one of the picture.
     fn found<'s>(&self, screen: &'s Screen) -> Option<&'s ScreenWindow> {
         screen.windows.iter().find(|window| {
             window.id == self.target.id
@@ -118,10 +121,21 @@ impl Watched<'_> {
         })
     }
 
-    fn excluded(&self, window: &ScreenWindow) -> bool {
-        window.app.is_empty()
+    /// Whether Guardian, as it is set now, keeps the window from being scrolled or taken.
+    fn barred(&self, window: &ScreenWindow) -> bool {
+        let settings = (self.settings)();
+        // Covering sensitive programs is not ported yet, as for screenshots.
+        settings["guardian"]["coverInCaptures"] == true
+            || window.app.is_empty()
             || window.app.eq_ignore_ascii_case(UNKNOWN_HOST)
-            || off_limits(self.settings, &window.app, &window.title, window.title_cut)
+            || off_limits(&settings, &window.app, &window.title, window.title_cut)
+    }
+
+    /// Whether the window of the picture, as it was last seen, is barred now.
+    fn target_barred(&self) -> bool {
+        self.window
+            .as_ref()
+            .is_none_or(|window| self.barred(window))
     }
 
     /// The wheel goes to the window under the pointer or, on a system set up so, to the one in front: both must be it.
@@ -129,12 +143,15 @@ impl Watched<'_> {
         let Ok(screen) = self.system.screen() else {
             return false;
         };
+        if let Some(window) = self.found(&screen) {
+            self.window = Some(window.clone());
+        }
         let top = top_at(&screen.windows, point);
         top.is_some_and(|top| {
             self.found(&screen)
                 .is_some_and(|target| target.id == top.id)
                 && screen.front.is_none_or(|front| front == top.id)
-                && !self.excluded(top)
+                && !self.barred(top)
         })
     }
 }
@@ -149,8 +166,11 @@ impl ScrollPorts for Watched<'_> {
         self.reaches_now(point)
     }
 
-    fn grab(&mut self, area: Area) -> Result<Frame, String> {
-        self.system.grab(area)
+    fn grab(&mut self, area: Area) -> Result<Option<Frame>, String> {
+        if self.target_barred() {
+            return Ok(None);
+        }
+        self.system.grab(area).map(Some)
     }
 
     fn cursor(&mut self) -> Option<Point> {
@@ -174,23 +194,21 @@ impl ScrollPorts for Watched<'_> {
     }
 }
 
-/// Scrolls `target` and only it. `scale` is the screen's scaling; `hide` takes Beekeeper's windows off the screen.
+/// Scrolls `target` and only it. `settings` are those of now, asked again as it goes on; `scale` is the screen's scaling;
+/// `hide` takes Beekeeper's windows off the screen.
 pub fn capture(
     system: &mut dyn ScrollSystem,
     target: &Target,
-    settings: &Value,
+    settings: &dyn Fn() -> Value,
     scale: f64,
     stopped: &dyn Fn() -> bool,
 ) -> Outcome {
-    // Covering sensitive programs is not ported yet, as for screenshots.
-    if settings["guardian"]["coverInCaptures"] == true {
-        return Outcome::NotAllowed;
-    }
     let mut watched = Watched {
         system,
         tapped: false,
         target,
         settings,
+        window: None,
     };
     // The preview was hidden just now: a moment for it to leave the screen.
     watched.wait(SETTLE_MS);
@@ -209,11 +227,12 @@ pub fn capture(
     else {
         return Outcome::Nothing;
     };
-    if watched.excluded(window) {
-        return Outcome::NotAllowed;
-    }
+    watched.window = Some(window.clone());
     // It may be handed the keys a moment late: it is asked a few times before giving up.
     for look in 1.. {
+        if watched.barred(window) {
+            return Outcome::NotAllowed;
+        }
         let active = watched.system.activate(window.id);
         if stopped() || watched.look() {
             return Outcome::Stopped;
@@ -238,7 +257,11 @@ pub fn capture(
         max_height: MAX_HEIGHT.min(height),
     };
     let Ok(result) = scroll_and_stitch(&mut watched, &request, stopped) else {
-        return Outcome::Unavailable;
+        return if watched.target_barred() {
+            Outcome::NotAllowed
+        } else {
+            Outcome::Unavailable
+        };
     };
     // Let what stopped it be let go: the rest of a combination still comes while it scrolls, and is taken as a stop.
     let mut waited = 0;
@@ -254,6 +277,7 @@ pub fn capture(
         return match result.end {
             _ if stopped() => Outcome::Stopped,
             ScrollEnd::Mouse => Outcome::Stopped,
+            _ if watched.target_barred() => Outcome::NotAllowed,
             // Only a page that came to its end has nothing to scroll: else it could not be done.
             ScrollEnd::End => Outcome::Nothing,
             _ => Outcome::Unavailable,

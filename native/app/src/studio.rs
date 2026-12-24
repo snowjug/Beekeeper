@@ -346,10 +346,10 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
     }
     shell::hide(app, HideReason::Api);
     let platform = app.state::<SystemPlatform>();
-    let settings = shell.settings();
-    let outcome = platform
-        .scroll_system()
-        .map(|mut system| capture(system.as_mut(), &target, &settings, scale, &ended));
+    let outcome = platform.scroll_system().map(|mut system| {
+        let settings = || shell.settings();
+        capture(system.as_mut(), &target, &settings, scale, &ended)
+    });
     // Closed or replaced meanwhile: what was scrolled is not wanted any more.
     if studio.superseded(number) {
         return json!({ "ok": false });
@@ -357,7 +357,7 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
     let message = match outcome {
         Ok(Outcome::Picture { frame, end }) => match picture_of(&frame) {
             Ok(picture) => {
-                open_long(app, &picture, &settings);
+                open_long(app, &picture, &shell.settings());
                 let partial = matches!(
                     end,
                     ScrollEnd::Lost | ScrollEnd::Covered | ScrollEnd::Refused | ScrollEnd::Limit
