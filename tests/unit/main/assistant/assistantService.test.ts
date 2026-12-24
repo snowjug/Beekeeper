@@ -1526,7 +1526,7 @@ describe('a level that the recognizer heard with "said"', () => {
 });
 
 describe('an alarm that has rung', () => {
-  it.each(['stop the alarm', 'snooze'])(
+  it.each(['stop the alarm', 'snooze', 'stop the alarm now', 'hey, stop the alarm'])(
     'answers "%s" itself: nothing goes to a search or to a model, and no alarm is cancelled',
     async (text) => {
       const stream = vi.fn(() => Promise.resolve());

@@ -23,8 +23,8 @@ const SCORE_EPSILON = 1e-9;
 /** A score from which a command is sure of the words. */
 const SURE_SCORE = 0.9;
 /** Greetings before a request ("hey there, open chrome"), and "now" after it ("take a screenshot now"): read without them when no command is sure with them. */
-const GREETING = /^(?:(?:hey|hi|hello|yo|alright|all right)(?: there)?[\s,]+)+/;
-const NOW = /\s+now$/;
+export const GREETING = /^(?:(?:hey|hi|hello|yo|alright|all right)(?: there)?[\s,]+)+/;
+export const NOW = /\s+now$/;
 
 function beats(
   candidate: { module: AnyCommandModule; score: number },
@@ -82,13 +82,15 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
       let best = read(input);
       let used = input;
       if (best === null || best.score < SURE_SCORE) {
+        // An answer to a question is never sure ("five"): when nothing reads the words as they are, the asking command's answer is taken.
+        const waiting = best === null ? asking(ctx) : undefined;
         // Without the greeting first, and without "now" only if that is not enough: a note said after a greeting keeps its "now".
         const greeted = input.text.replace(GREETING, '');
         for (const bare of [greeted, greeted.replace(NOW, '')]) {
           if (bare === input.text || bare === '') continue;
           const plain = { raw: input.raw, text: bare, tokens: bare.split(' ') };
           const again = read(plain);
-          if (again === null || again.score < SURE_SCORE) continue;
+          if (again === null || (again.score < SURE_SCORE && again.module !== waiting)) continue;
           [best, used] = [again, plain];
           break;
         }

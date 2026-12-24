@@ -231,6 +231,7 @@ describe('incomplete reminders', () => {
     ['tonight', 'at 8:00 PM'],
     ['tomorrow', 'tomorrow at 9:00 AM'],
     ['make it five', 'at 5:00 PM'],
+    ['make it tomorrow morning', 'tomorrow at 9:00 AM'],
   ])('takes "%s" as the time, at the hour that it most often means', async (answer, when) => {
     const h = createHarness();
     const question = await execute(h, reminderCommand, 'remind me to call mom');

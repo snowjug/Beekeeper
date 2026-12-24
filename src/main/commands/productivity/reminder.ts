@@ -89,7 +89,7 @@ const PART_HOURS: Readonly<Record<string, string>> = {
 };
 
 function partOfDayAnswered(text: string, now: Date, day: string | undefined): number | null {
-  const found = PART_OF_DAY.exec(text)?.groups;
+  const found = PART_OF_DAY.exec(text.replace(/^make it /, ''))?.groups;
   if (found === undefined) return null;
   const { part = 'morning' } = found;
   const named =
