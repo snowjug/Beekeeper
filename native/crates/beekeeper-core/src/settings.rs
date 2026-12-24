@@ -337,6 +337,15 @@ fn with_restrictions(section: &str, written: Option<&Value>) -> Value {
     kept
 }
 
+/// The settings as the Rust app uses them. A browser gives microphones ids of its own for each origin, so the one that was
+/// chosen in the Electron app is none that these pages can open: they, and dictation, use the system's default one.
+pub fn for_native(mut settings: Value) -> Value {
+    if let Some(chosen) = settings.pointer_mut("/voice/micDeviceId") {
+        *chosen = json!("default");
+    }
+    settings
+}
+
 /// What the window of `role` is given: the settings window all of it, every other window the fields that its page reads.
 pub fn view_for(role: &str, settings: &Value, key_saved: impl Fn(&str) -> bool) -> Value {
     if role == "settings" {

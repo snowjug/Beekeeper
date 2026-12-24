@@ -40,6 +40,18 @@ fn a_window_is_given_only_the_settings_that_its_page_reads() {
 }
 
 #[test]
+fn a_microphone_chosen_in_the_electron_app_is_left_to_the_system() {
+    let stored =
+        json!({ "voice": { "micDeviceId": "an-id-of-the-electron-page", "language": "hi" } });
+    let read = settings::for_native(settings::read_stored(Some(&stored)));
+    // Neither the assistant's page nor what dictation sends to its pill names a device that these pages cannot open.
+    let view = settings::view_for("assistant", &read, |_| false);
+    assert_eq!(view["voice"]["micDeviceId"], "default");
+    assert_eq!(read["voice"]["micDeviceId"], "default");
+    assert_eq!(read["voice"]["language"], "hi");
+}
+
+#[test]
 fn a_stored_file_is_read_as_the_app_reads_it() {
     let cases: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("../generated/settings-cases.json")).unwrap();

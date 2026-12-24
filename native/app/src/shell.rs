@@ -84,10 +84,11 @@ fn settings_file() -> Option<PathBuf> {
 }
 
 fn read_settings() -> Value {
-    match settings_file() {
+    let read = match settings_file() {
         Some(file) => documents::settings(&file).unwrap_or_else(settings::locked),
         None => settings::read_stored(None),
-    }
+    };
+    settings::for_native(read)
 }
 
 impl Shell {
@@ -566,6 +567,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 
 /// Settings that changed take effect at once: the shortcut, the wake word and what the pages are shown.
 pub fn apply_settings(app: &AppHandle, settings: Value) {
+    let settings = settings::for_native(settings);
     let old = app.state::<Shell>().replace_settings(settings.clone());
     if old == settings {
         return;
