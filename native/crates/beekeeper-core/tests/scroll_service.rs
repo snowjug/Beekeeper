@@ -199,6 +199,7 @@ fn shot() -> Picture {
         width: LEFT.width as u32,
         height: LEFT.height as u32,
         shows: None,
+        asked: 0,
     }
 }
 

@@ -65,6 +65,7 @@ pub(crate) fn capture() -> Result<Picture, SystemError> {
         width,
         height,
         shows: None,
+        asked: 0,
     })
 }
 

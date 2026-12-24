@@ -1,6 +1,8 @@
 //! Capture Studio (`src/main/studio`): the open picture and what its page's buttons do with it. The page draws and
 //! edits; what touches the disk or the clipboard is done here, for the open picture only.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use serde_json::{Value, json};
 
 use crate::actions::{Picture, Platform, SystemError};
@@ -71,6 +73,84 @@ pub fn new_capture(
         saved,
         unsaved,
     }))
+}
+
+/// The captures for Capture Studio, numbered as they are asked for: a later one ends what the earlier would show.
+#[derive(Debug, Default)]
+pub struct Captures {
+    asked: AtomicU64,
+    closed: AtomicU64,
+}
+
+/// A capture that was asked for.
+#[derive(Debug, Clone, Copy)]
+pub struct Asked {
+    number: u64,
+    /// The closings of the Studio before it, where the next one ends it.
+    closed: Option<u64>,
+}
+
+impl Captures {
+    /// "New capture" or a scroll capture: a later one, or closing the Studio, ends it.
+    pub fn ask(&self) -> Asked {
+        Asked {
+            closed: Some(self.closed.load(Ordering::SeqCst)),
+            number: self.asked.fetch_add(1, Ordering::SeqCst) + 1,
+        }
+    }
+
+    /// The number of the latest that was asked for, which a picture notes as it is taken.
+    pub fn latest(&self) -> u64 {
+        self.asked.load(Ordering::SeqCst)
+    }
+
+    /// The preview of a screenshot that a request took when `latest` was `seen`: none where a capture was asked for
+    /// since. Closing an earlier preview does not end it.
+    pub fn follow(&self, seen: u64) -> Option<Asked> {
+        let number = seen + 1;
+        self.asked
+            .compare_exchange(seen, number, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()?;
+        Some(Asked {
+            number,
+            closed: None,
+        })
+    }
+
+    /// The Studio was closed.
+    pub fn close(&self) {
+        self.closed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn ended(&self, asked: Asked) -> bool {
+        self.latest() != asked.number
+            || asked
+                .closed
+                .is_some_and(|closed| self.closed.load(Ordering::SeqCst) != closed)
+    }
+}
+
+/// A picture that was taken is copied as the settings say (`capture.autoCopy`); then whether Capture Studio opens with
+/// it (`capture.openStudio`). `ended` says that Esc, "stop", the Studio's closing or a later capture ended it, which
+/// may come while it is copied: nothing more is done with it then.
+pub fn hand_over(
+    settings: &Value,
+    platform: &dyn Platform,
+    picture: &Picture,
+    read_only: &dyn Fn() -> bool,
+    ended: &dyn Fn() -> bool,
+) -> bool {
+    if ended() {
+        return false;
+    }
+    let capture = &settings["capture"];
+    if capture["autoCopy"] == true
+        && !read_only()
+        && let Err(error) = platform.copy_image(&picture.png)
+    {
+        eprintln!("The screenshot could not be copied: {}", error.message);
+    }
+    capture["openStudio"] != false && !ended()
 }
 
 /// A scroll capture's long picture, as it was kept.

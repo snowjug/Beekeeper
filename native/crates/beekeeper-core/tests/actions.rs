@@ -11,7 +11,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::studio::{Session, Taken, keep_long, new_capture};
+use beekeeper_core::studio::{Captures, Session, Taken, hand_over, keep_long, new_capture};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -161,6 +161,7 @@ impl Platform for Fake {
             width: 1920,
             height: 1080,
             shows: None,
+            asked: 0,
         })
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
@@ -746,6 +747,7 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
         width: 1,
         height: 2,
         shows: None,
+        asked: 0,
     };
     let settings = json!({ "capture": { "autoCopy": true } });
     // Read-only mode came on while it scrolled.
@@ -765,6 +767,54 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
 }
 
 #[test]
+fn a_capture_ended_while_it_is_copied_is_not_opened() {
+    let fake = Fake::default();
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 1,
+        shows: None,
+        asked: 0,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    // Esc, "stop", closing the Studio or a later capture while it is copied.
+    let while_copied = || !fake.log.borrow().is_empty();
+    assert!(!hand_over(
+        &settings,
+        &fake,
+        &picture,
+        &|| false,
+        &while_copied
+    ));
+    assert_eq!(*fake.log.borrow(), ["copy"]);
+    // Ended before: not even copied.
+    fake.log.borrow_mut().clear();
+    assert!(!hand_over(&settings, &fake, &picture, &|| false, &|| true));
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+    assert!(hand_over(&settings, &fake, &picture, &|| false, &|| false));
+}
+
+#[test]
+fn a_later_capture_or_closing_the_studio_ends_a_capture() {
+    let captures = Captures::default();
+    // A screenshot is asked for by voice and taken, then "New capture": the voice one does not replace it.
+    let seen = captures.latest();
+    let newer = captures.ask();
+    assert!(captures.follow(seen).is_none());
+    assert!(!captures.ended(newer));
+    // One taken after it takes its place.
+    let voice = captures.follow(captures.latest()).unwrap();
+    assert!(captures.ended(newer));
+    // Closing an earlier preview ends "New capture", not the voice screenshot's preview.
+    captures.close();
+    assert!(!captures.ended(voice));
+    let asked = captures.ask();
+    assert!(captures.ended(voice));
+    captures.close();
+    assert!(captures.ended(asked));
+}
+
+#[test]
 fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
     let fake = Fake::default();
     let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
@@ -773,6 +823,7 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         width: 1,
         height: 1,
         shows: None,
+        asked: 0,
     };
     let saved = Some("/pictures/shot.png".to_string());
     let mut session = Session::new("s".to_string(), picture, saved, NOW);

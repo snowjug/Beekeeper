@@ -42,6 +42,7 @@ pub fn from_bgrx(width: u32, height: u32, pixels: &[u8]) -> Result<Picture, Syst
         width,
         height,
         shows: None,
+        asked: 0,
     })
 }
 

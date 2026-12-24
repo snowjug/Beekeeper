@@ -228,6 +228,8 @@ pub struct Picture {
     pub height: u32,
     /// What it shows, where that could be told as it was taken.
     pub shows: Option<Shown>,
+    /// The latest capture for Capture Studio that had been asked for when it was taken.
+    pub asked: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,16 +1,15 @@
 //! Capture Studio's window: the Electron app's page over the screen that was taken, with the picture in memory.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use beekeeper_core::actions::{Picture, Platform, Ticket};
+use beekeeper_core::actions::{Picture, Ticket};
 use beekeeper_core::bar::{HideReason, Rect, pick_screen};
 use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
-use beekeeper_core::studio::{Session, Taken, keep_long, new_capture, result};
+use beekeeper_core::studio::{Session, Taken, hand_over, keep_long, new_capture, result};
 use beekeeper_platform::{SystemPlatform, picture_of, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
@@ -46,47 +45,51 @@ fn target_of(picture: &Picture) -> Option<&Target> {
 #[derive(Default)]
 pub struct Studio {
     open: Mutex<Option<Open>>,
-    /// The number of the last "New capture", which closing the Studio counts too.
-    captures: AtomicU64,
 }
 
 impl Studio {
     fn lock(&self) -> MutexGuard<'_, Option<Open>> {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
-
-    /// Ends the captures under way; the number of the next one.
-    fn next_capture(&self) -> u64 {
-        self.captures.fetch_add(1, Ordering::SeqCst) + 1
-    }
-
-    fn superseded(&self, capture: u64) -> bool {
-        self.captures.load(Ordering::SeqCst) != capture
-    }
 }
 
 /// A screenshot was taken and saved: it is copied and previewed as the settings say.
 pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
+    let platform = app.state::<SystemPlatform>();
+    // A capture that was asked for since it was taken keeps the Studio.
+    let Some(asked) = platform.captures().follow(picture.asked) else {
+        return;
+    };
+    let ticket = app.state::<Desk>().stops.confirmed();
+    let ended = || ticket.ended() || platform.captures().ended(asked);
     let settings = app.state::<Shell>().settings();
-    shown(app, picture, Some(path.to_string()), &settings);
+    shown(app, picture, Some(path.to_string()), &settings, &ended);
 }
 
-fn shown(app: &AppHandle, picture: &Picture, saved: Option<String>, settings: &Value) {
-    if settings["capture"]["autoCopy"] == true
-        && !app.state::<Shell>().read_only()
-        && let Err(error) = app.state::<SystemPlatform>().copy_image(&picture.png)
+/// Copies a taken picture and opens Capture Studio with it as the settings say, unless it `ended` meanwhile.
+fn shown(
+    app: &AppHandle,
+    picture: &Picture,
+    saved: Option<String>,
+    settings: &Value,
+    ended: &dyn Fn() -> bool,
+) {
+    let shell = app.state::<Shell>();
+    let platform = app.state::<SystemPlatform>();
+    let read_only = || shell.read_only();
+    if hand_over(settings, platform.inner(), picture, &read_only, ended)
+        && let Err(error) = open(app, picture, saved, ended)
     {
-        eprintln!("The screenshot could not be copied: {}", error.message);
-    }
-    if settings["capture"]["openStudio"] == false {
-        return;
-    }
-    if let Err(error) = open(app, picture, saved) {
         eprintln!("The preview could not be opened: {error}");
     }
 }
 
-fn open(app: &AppHandle, picture: &Picture, saved: Option<String>) -> tauri::Result<()> {
+fn open(
+    app: &AppHandle,
+    picture: &Picture,
+    saved: Option<String>,
+    ended: &dyn Fn() -> bool,
+) -> tauri::Result<()> {
     let screen = picture.shows.as_ref().map(|shows| shows.screen);
     let Some(area) = area_for(app, screen)? else {
         return Ok(());
@@ -99,7 +102,15 @@ fn open(app: &AppHandle, picture: &Picture, saved: Option<String>) -> tauri::Res
     );
     let open = Open { session, area };
     let shown = describe(app, &open);
-    *app.state::<Studio>().lock() = Some(open);
+    {
+        let studio = app.state::<Studio>();
+        let mut current = studio.lock();
+        // Closing takes this lock too: what ended meanwhile does not come back.
+        if ended() {
+            return Ok(());
+        }
+        *current = Some(open);
+    }
     // A page that is there listens; a new one asks for the session when it starts.
     if app.get_webview_window(STUDIO).is_some() {
         shell::send(app, STUDIO, "studio:session", shown);
@@ -230,7 +241,7 @@ pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
             if ours {
                 *open = None;
                 // A "New capture" that still runs does not bring it back.
-                studio.next_capture();
+                app.state::<SystemPlatform>().captures().close();
                 if let Some(window) = app.get_webview_window(STUDIO)
                     && let Err(error) = window.hide()
                 {
@@ -333,13 +344,14 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
         return result(false, "Read-only mode is on");
     }
     // A new capture, closing the Studio, Esc, "stop" or read-only mode ends it.
-    let number = studio.next_capture();
+    let platform = app.state::<SystemPlatform>();
+    let asked = platform.captures().ask();
     let ticket = app.state::<Desk>().stops.confirmed();
     let ended = {
         let app = app.clone();
         move || {
             ticket.ended()
-                || app.state::<Studio>().superseded(number)
+                || app.state::<SystemPlatform>().captures().ended(asked)
                 || app.state::<Shell>().read_only()
         }
     };
@@ -350,13 +362,13 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
         eprintln!("The preview may be in the picture: {error}");
     }
     shell::hide(app, HideReason::Api);
-    let platform = app.state::<SystemPlatform>();
     let outcome = platform.scroll_system().map(|mut system| {
         let settings = || shell.settings();
         capture(system.as_mut(), &target, &settings, scale, &ended)
     });
     // Closed or replaced meanwhile: what was scrolled is not wanted any more.
-    if studio.superseded(number) {
+    let replaced = || platform.captures().ended(asked);
+    if replaced() {
         return json!({ "ok": false });
     }
     let message = match outcome {
@@ -367,7 +379,7 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
                     screen,
                     target: None,
                 });
-                open_long(app, &picture, &shell.settings());
+                open_long(app, &picture, &shell.settings(), &replaced);
                 let partial = matches!(
                     end,
                     ScrollEnd::Lost | ScrollEnd::Covered | ScrollEnd::Refused | ScrollEnd::Limit
@@ -402,7 +414,7 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
 }
 
 /// The long picture of a scroll capture, saved and copied as the settings say.
-fn open_long(app: &AppHandle, picture: &Picture, settings: &Value) {
+fn open_long(app: &AppHandle, picture: &Picture, settings: &Value, ended: &dyn Fn() -> bool) {
     let stem = Local::now()
         .format("Screenshot %Y-%m-%d %H-%M-%S")
         .to_string();
@@ -413,23 +425,23 @@ fn open_long(app: &AppHandle, picture: &Picture, settings: &Value) {
     if kept.unsaved {
         desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
     }
-    if let Err(error) = open(app, picture, kept.saved) {
+    if let Err(error) = open(app, picture, kept.saved, ended) {
         eprintln!("The preview could not be opened: {error}");
     }
 }
 
 /// "New capture": a screenshot of the screen under the pointer, saved and previewed as the settings say.
 fn take(app: &AppHandle) -> Result<(), String> {
-    let number = app.state::<Studio>().next_capture();
+    let platform = app.state::<SystemPlatform>();
+    let asked = platform.captures().ask();
     let ticket: Ticket = app.state::<Desk>().stops.confirmed();
-    // Esc, "stop", closing the Studio or a newer capture ends it.
+    // Esc, "stop", closing the Studio or a later capture ends it.
     let ended = {
         let app = app.clone();
-        move || ticket.ended() || app.state::<Studio>().superseded(number)
+        move || ticket.ended() || app.state::<SystemPlatform>().captures().ended(asked)
     };
     let shell = app.state::<Shell>();
     let settings = shell.settings();
-    let platform = app.state::<SystemPlatform>();
     let stem = Local::now()
         .format("Screenshot %Y-%m-%d %H-%M-%S")
         .to_string();
@@ -447,7 +459,7 @@ fn take(app: &AppHandle) -> Result<(), String> {
             if capture.unsaved {
                 desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
             }
-            shown(app, &capture.picture, capture.saved, &settings);
+            shown(app, &capture.picture, capture.saved, &settings, &ended);
         }
         Taken::Ended => {}
         Taken::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
