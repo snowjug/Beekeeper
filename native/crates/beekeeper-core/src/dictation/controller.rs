@@ -48,8 +48,10 @@ pub enum Source {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cancel {
-    /// Esc, the pill's button or a second press of the shortcut.
+    /// The pill's button or a second press of the shortcut.
     User,
+    /// Esc, the user's stop: what runs for them ends too.
+    Escape,
     /// The microphone was switched off (GU-01): nothing more is heard or typed.
     MicOff,
 }
@@ -105,6 +107,8 @@ pub trait Ports {
     fn destroy_pill(&self);
     /// Takes Esc for the dictation (or gives it back).
     fn escape(&self, armed: bool);
+    /// Stops what runs for the user and drops what waits for a yes.
+    fn stop_running(&self);
     fn transcribe(&self, samples: &[f32], language: &str) -> Result<String, String>;
     /// Types (or pastes) `text` into `target`, going on only while `go_on` says so.
     fn type_text(
@@ -150,7 +154,7 @@ struct Session {
 
 /// The last text typed, which the next may go on.
 struct Last {
-    window: u64,
+    window: Target,
     at: u64,
     ends_with_break: bool,
 }
@@ -470,6 +474,11 @@ impl<P: Ports> Dictation<P> {
             self.finish_with(id, json!({ "phase": "done", "text": text }), DONE_MS);
             return answer(true, Some(text), None);
         };
+        // Switched off while it was typed: what was not typed goes to no clipboard either (GU-01).
+        if self.ports.settings()["voice"]["microphoneAllowed"] == false {
+            self.cancel(Cancel::MicOff);
+            return cancelled();
+        }
         let copied = self.ports.copy(&rest);
         if !copied {
             // Neither typed nor copied: the text is lost, and the pill must not claim otherwise.
@@ -501,7 +510,7 @@ impl<P: Ports> Dictation<P> {
                 return Some(text.to_string());
             };
             let goes_on = last.is_some_and(|(window, at, ends_with_break)| {
-                window == target.id
+                window == target
                     && !ends_with_break
                     && self.ports.now().saturating_sub(at) <= CONTINUE_MS
             }) && text
@@ -520,7 +529,8 @@ impl<P: Ports> Dictation<P> {
                 session.source,
             )
         };
-        let front = || self.ports.foreground().is_some_and(|f| f.id == target.id);
+        // A window's handle can be given to another program's window: the program must be the same too.
+        let front = || self.ports.foreground() == Some(target);
         if !front() || self.ports.is_own(&target, source) || self.ports.blocks_input(&target) {
             return Some(text.to_string());
         }
@@ -534,7 +544,7 @@ impl<P: Ports> Dictation<P> {
         match self.ports.type_text(&target, &payload, paste, &go_on) {
             Typed::All => {
                 self.lock().last = Some(Last {
-                    window: target.id,
+                    window: target,
                     at: self.ports.now(),
                     ends_with_break: payload.ends_with(char::is_whitespace),
                 });
@@ -609,6 +619,9 @@ impl<P: Ports> Dictation<P> {
     }
 
     pub fn cancel(&self, why: Cancel) {
+        if why == Cancel::Escape {
+            self.ports.stop_running();
+        }
         {
             let mut state = self.lock();
             if matches!(state.phase, Phase::Idle | Phase::Finishing)

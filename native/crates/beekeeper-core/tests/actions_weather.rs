@@ -17,8 +17,8 @@ const NOW: i64 = 1_781_519_400_000;
 struct Web {
     asked: RefCell<Vec<String>>,
     offline: bool,
-    /// Tomorrow comes without its values.
-    gap: bool,
+    /// The day of the forecast that comes without its values (0 today, 1 tomorrow).
+    gap: Option<usize>,
 }
 
 fn forecast() -> Value {
@@ -62,9 +62,9 @@ impl Platform for Web {
             "https://get.geojs.io/v1/ip/geo.json" => json!({
                 "city": "Pune", "country": "India", "latitude": "18.52", "longitude": "73.86"
             }),
-            _ if self.gap => {
+            _ if self.gap.is_some() => {
                 let mut reply = forecast();
-                reply["daily"]["temperature_2m_max"][1] = Value::Null;
+                reply["daily"]["temperature_2m_max"][self.gap.unwrap_or_default()] = Value::Null;
                 reply
             }
             _ => forecast(),
@@ -124,6 +124,7 @@ fn ask(web: &Web, cache: &Mutex<WeatherCache>, slots: Value) -> Outcome {
         notes: &Mutex::default(),
         confirms: &Mutex::default(),
         ticket: &Stops::default().request(),
+        last_answer: None,
     };
     answer("weather", Some(&intent), &run)
 }
@@ -174,14 +175,29 @@ fn where_this_pc_is_asked_once_and_the_answer_is_kept() {
 #[test]
 fn a_day_without_values_is_not_another_days() {
     let web = Web {
-        gap: true,
+        gap: Some(1),
         ..Web::default()
     };
     let cache = Mutex::new(WeatherCache::default());
     let tomorrow = ask(&web, &cache, json!({ "day": 1, "question": "general" }));
     assert_ne!(tomorrow.cards[0]["kind"], "weather", "{:?}", tomorrow.cards);
-    let after = ask(&web, &cache, json!({ "day": 2, "question": "general" }));
+    let after = ask(&web, &cache, json!({ "day": 2, "question": "rain" }));
     assert_eq!(after.context.unwrap()["focusDate"], "2026-06-17");
+    assert_eq!(
+        after.speech.as_deref(),
+        Some("No, rain isn't expected on Wednesday in Pune.")
+    );
+    // Without today, tomorrow is first in the list: it is still tomorrow, not what it is like now.
+    let web = Web {
+        gap: Some(0),
+        ..Web::default()
+    };
+    let slots = json!({ "day": 1, "question": "temperature" });
+    let tomorrow = ask(&web, &Mutex::default(), slots);
+    assert_eq!(
+        tomorrow.speech.as_deref(),
+        Some("Tomorrow in Pune, the high is 18 and the low is 11.")
+    );
 }
 
 #[test]

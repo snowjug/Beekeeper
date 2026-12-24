@@ -1854,7 +1854,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   microphone off hides the bar and loads its page anew, which ends a recording.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper or an elevated
   window, stops when that changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what
-  it may not type is left on the clipboard. Esc and the pill's button end it.
+  it may not type is left on the clipboard (nothing once the microphone is off). On X11, an elevated window is one of a
+  program of root's or another user's, one whose user cannot be read, or a polkit, pkexec, gksu or kdesu prompt; a
+  shell that `sudo` started inside your own terminal is not told apart. Esc and the pill's button end it.
 - It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries), a website
   of its list of known sites by name, or the http(s) address that a request names ("open example.com").
 - It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
@@ -1865,7 +1867,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   `playerctl`, Spotify or Music on macOS).
 - A screenshot is taken only when a request or the Studio's "New capture" asks for one, of the screen under the pointer,
   with Beekeeper's own windows left out, and saved as a new file in Pictures/Beekeeper (never over another); nothing is
-  sent anywhere. "New capture" keeps the picture in memory alone when "Save automatically" is off. The card's buttons
+  sent anywhere. "New capture" keeps the picture in memory alone when "Save automatically" is off, unless "Open
+  Capture Studio" and "Copy automatically" are both off, as then it would be lost. The card's buttons
   open or show only files of that folder, and read-only mode, Esc or "stop" (for "New capture", closing the Studio too)
   keep a picture from being written. None is taken while "Black out sensitive programs" is on, which this version cannot
   do yet.
@@ -1873,9 +1876,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   Pictures/Beekeeper (an edit never over the picture as taken), and move those files to the bin.
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
-  editor) or one that a rule says "never", is refused while "Black out sensitive programs" or read-only mode is on, and
-  Esc, "stop", a key, a mouse button or moving the mouse ends it. Read-only mode that comes on while it scrolls ends it
-  too: what was scrolled is only shown, neither saved nor copied.
+  editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be
+  there when a title cannot be read in full), is refused while "Black out sensitive programs" or read-only mode is on,
+  and Esc, "stop", a key, a mouse button or moving the mouse ends it. Read-only mode that comes on while it scrolls ends
+  it too: what was scrolled is only shown, neither saved nor copied. A rule or the blackout switched on meanwhile stops
+  it as well: nothing is turned or taken after that.
 - Esc or "stop" ends everything under way, and a newer request ends the request before it: nothing more is opened,
   closed or changed for it, and a helper that runs for it is ended. A force close that you said yes to runs until Esc,
   "stop" or its Cancel; a newer request does not end it.

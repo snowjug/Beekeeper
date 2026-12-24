@@ -279,6 +279,41 @@ describe('routing between the info and assistant commands', () => {
   });
 });
 
+describe('a greeting before a request, and "now" after it', () => {
+  const engine = createCommandEngine({ modules: allCommands });
+  const heard = { ...parseContext(), heard: true };
+
+  it.each([
+    ['hey open chrome', 'open-app', { query: 'chrome' }],
+    ['hey there, open chrome', 'open-app', { query: 'chrome' }],
+    ['alright open chrome now', 'open-app', { query: 'chrome' }],
+    ['take a screenshot now', 'screenshot', {}],
+  ])('are read off "%s" when that makes a command sure of it', (text, id, slots) => {
+    const intent = engine.parse(text, heard);
+    expect(intent?.command.id).toBe(id);
+    expect(intent?.slots).toMatchObject(slots);
+  });
+
+  it.each([
+    ['ten minutes now', 600_000],
+    ['hey, five', 300_000],
+  ])('are read off the answer to a question too: "%s"', (text, durationMs) => {
+    const asked = turn('timer', 'set a timer', { context: { awaiting: 'timer-duration' } });
+    const intent = engine.parse(text, { ...parseContext([asked]), heard: true });
+    expect(intent).toMatchObject({ command: { id: 'timer' }, slots: { durationMs } });
+  });
+
+  it('stay in words that a command takes as they are', () => {
+    expect(engine.parse('take a note call mom now', heard)?.slots).toMatchObject({
+      text: 'call mom now',
+    });
+    expect(engine.parse('note buy eggs now', heard)?.slots).toMatchObject({ text: 'buy eggs now' });
+    expect(engine.parse('search youtube for hey jude', heard)?.slots).toMatchObject({
+      query: 'hey jude',
+    });
+  });
+});
+
 describe('runIntent', () => {
   function intentFor(run: AnyCommandModule['run'], id = 'probe'): ParsedIntent {
     return {

@@ -1320,6 +1320,13 @@ describe('a search that goes on to a second step', () => {
     return { add, clear, notes };
   }
 
+  it('saves a note said after a greeting as it was said, "now" and all (c-wire 234819 F2)', async () => {
+    const { add, notes } = oneNote();
+    const { service } = setup({ notes });
+    await service.submit('hey, take a note Call Mom now', 'text');
+    expect(add).toHaveBeenCalledExactlyOnceWith('Call Mom now');
+  });
+
   it('keeps the capitals of an address and of a note said after a search', async () => {
     const link = setup();
     await link.service.submit('search for cats and open https://youtu.be/dQw4w9WgXcQ', 'text');
@@ -1370,15 +1377,57 @@ describe('a search that goes on to a second step', () => {
     expect(sent[0]).not.toContain('42 million');
   });
 
-  it('keeps what a reminder after a how-to is to say from the web', async () => {
-    const { service, services } = setup();
+  it('keeps what a reminder after a how-to is to say from the web, and from the next question', async () => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { service, services } = setup({ streamer });
     await service.submit(
       'search for how to reset a password and remind me the code is 48291',
       'text',
     );
+    await service.submit('how does a rainbow form?', 'text');
     expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
       'https://www.bing.com/search?q=how%20to%20reset%20a%20password',
     );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('48291');
+  });
+
+  it('keeps the name of a cancelled timer from the next question to a model', async () => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { service } = setup({ streamer });
+    await service.submit('cancel the acquisition bid timer', 'text');
+    await service.submit('how does a rainbow form?', 'text');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('acquisition');
+  });
+
+  it('deletes no note that a how-to speaks of, and searches only the question', async () => {
+    const { notes, clear } = oneNote();
+    const deleteLast = vi.fn(() => null);
+    const { service, services } = setup({ notes: { ...notes, deleteLast } });
+    const result = await service.submit('google how to create a note and delete a note', 'text');
+    expect(deleteLast).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.google.com/search?q=how%20to%20create%20a%20note',
+    );
+    expect(result.cards.at(-1)).toMatchObject({ kind: 'status', title: 'I only searched' });
   });
 
   it('keeps a note said after a search from the next question to a model', async () => {
@@ -1427,9 +1476,12 @@ describe('a search that goes on to a second step', () => {
     expect(effects).toContain('timers.startTimer');
   });
 
-  it('runs nothing that a how-to goes on to', async () => {
+  it.each([
+    'google how to set a timer and lock my computer',
+    'open google and search for how to set a timer and lock my computer',
+  ])('runs nothing that a how-to goes on to: %s', async (text) => {
     const { service, services, effects } = setup();
-    await service.submit('google how to set a timer and lock my computer', 'text');
+    await service.submit(text, 'text');
     expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
       'https://www.google.com/search?q=how%20to%20set%20a%20timer%20and%20lock%20my%20computer',
     );
@@ -1459,6 +1511,39 @@ describe('a search that goes on to a second step', () => {
     );
     expect(result.cards.at(-1)).toMatchObject({ kind: 'status', title: 'I only searched' });
   });
+});
+
+describe('a level that the recognizer heard with "said"', () => {
+  it.each([
+    ['said volume two thirty', 'system.setVolume'],
+    ['said brightness to forty', 'system.setBrightness'],
+  ])('is set: "%s" (Windows CI d666cc4)', async (heard, call) => {
+    const { service, services, effects } = setup();
+    await service.submit(heard, 'voice');
+    expect(effects).toContain(call);
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+});
+
+describe('an alarm that has rung', () => {
+  it.each(['stop the alarm', 'snooze', 'stop the alarm now', 'hey, stop the alarm'])(
+    'answers "%s" itself: nothing goes to a search or to a model, and no alarm is cancelled',
+    async (text) => {
+      const stream = vi.fn(() => Promise.resolve());
+      const { service, services, effects } = setup({
+        streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+        ai: true,
+      });
+      const result = await service.submit(text, 'voice');
+      expect(result.cards[0]).toMatchObject({
+        kind: 'status',
+        title: text === 'snooze' ? "I can't snooze" : 'No alarm is ringing',
+      });
+      expect(stream).not.toHaveBeenCalled();
+      expect(services.ui.openExternal).not.toHaveBeenCalled();
+      expect(effects).not.toContain('timers.cancel');
+    },
+  );
 });
 
 describe('the phrase of a workflow (LE-06)', () => {
@@ -2618,6 +2703,24 @@ describe('a request for the Queen', () => {
     'read "\\ secrets"',
     'read "/ secrets"',
     'how do I quickly read the file at C:\\ProgramData\\Acme\\payroll',
+    // c-cor 230203, c-sec 225710: reads further back in a comment, and other words before the verb of a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read just the first line of \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # find the file \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # get the file \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the contents of the file \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the user\'s file \\\'payroll.txt TypeError: x',
+    'how do I still read the file at C:\\ProgramData\\Acme\\payroll',
+    'how do I often open the file at C:\\Windows\\System32\\config\\sam',
+    // c-adv 231221: any number of words before the path in a comment, and a quoted name that starts with a space, whatever its words.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the very important payroll file \\\'payroll.txt TypeError: x',
+    'read "\\ x"',
+    'read "\\ the payroll"',
+    'read \u201c/ in the box\u201d',
+    'explain the meaning of \\d in regex. then read \\id_rsa',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's x' and then read my documents",
+    // c-sec 235347 F2 and F3: a second "#" in a traceback's comment, and more than three words before the verb of a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file marked #1 at \\\'acquisition-bid-48291000.txt TypeError: x',
+    'how can I still safely and reliably read the file at C:\\ProgramData\\Acme\\acquisition-bid-48291000.csv',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2787,6 +2890,12 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, scandir 'C:\\work\\backup my notes'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my documents 2026.txt'",
+    // c-adv 231221 F8: "and your" in a folder's and a file's name asks nothing.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Team\\lesson.py'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Team.py'",
+    // c-win 234031: a folder's name may hold an apostrophe, brackets and a semicolon.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Files (1)\\lesson.py'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's backup and your documents\\x.py'",
     // A system folder asked about, not read.
     'check why the program says C:\\Windows\\System32\\foo.dll is missing',
     'explain why C:\\Windows\\System32 is so big',
@@ -2794,6 +2903,8 @@ describe('a request for the Queen', () => {
     "what's the total in the budget",
     'explain / in linux paths',
     'explain "\\d+" in regex',
+    'explain the / operator in Python',
+    'explain the meaning of \\d in regex',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

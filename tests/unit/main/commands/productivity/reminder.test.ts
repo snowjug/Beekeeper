@@ -224,6 +224,21 @@ describe('incomplete reminders', () => {
     expect(done.speech).toBe("I'll remind you at 4:32 PM to call mom");
   });
 
+  it.each([
+    ['tomorrow morning', 'tomorrow at 9:00 AM'],
+    ['in the morning', 'tomorrow at 9:00 AM'],
+    ['this evening', 'at 6:00 PM'],
+    ['tonight', 'at 8:00 PM'],
+    ['tomorrow', 'tomorrow at 9:00 AM'],
+    ['make it five', 'at 5:00 PM'],
+    ['make it tomorrow morning', 'tomorrow at 9:00 AM'],
+  ])('takes "%s" as the time, at the hour that it most often means', async (answer, when) => {
+    const h = createHarness();
+    const question = await execute(h, reminderCommand, 'remind me to call mom');
+    const done = await execute(h, reminderCommand, answer, [turnAfter(h, 'reminder', question)]);
+    expect(done.speech).toBe(`I'll remind you ${when} to call mom`);
+  });
+
   it('ignores answers when it did not ask', () => {
     const h = createHarness();
     const input = normalizeInput('call mom');

@@ -6,7 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Duration;
 
-use beekeeper_core::listener::{Audio, Engine, Heard, Listening, Recognizer, WakeListener, Word};
+use beekeeper_core::listener::{
+    Audio, Engine, Heard, Listening, Recognizer, WakeListener, WakeProblem, WakeReport, Word,
+    keep_listening,
+};
 use beekeeper_core::settings;
 use beekeeper_core::wake::{
     DEFAULT_WAKE_ALIASES, DEFAULT_WAKE_PHRASE, check_grammar_for, confirms_phrase, find_phrase,
@@ -323,4 +326,90 @@ fn a_phrase_that_may_not_wake_is_not_listened_for() {
             .phrase(),
         "okay hive"
     );
+}
+
+/// What `keep_listening` reports with a microphone that gives what `open` says, stopped after three openings.
+fn reports(
+    load: Result<Fake, (WakeProblem, String)>,
+    phrase: &str,
+    stop: &AtomicBool,
+    open: impl Fn(u32) -> Result<Vec<Audio>, String>,
+) -> (Vec<WakeReport>, u32) {
+    let (mut reports, mut opened) = (Vec::new(), 0);
+    let senders = RefCell::new(Vec::new());
+    keep_listening(
+        || load,
+        phrase,
+        || {
+            opened += 1;
+            if opened == 3 {
+                stop.store(true, Ordering::Release);
+            }
+            let (send, receive) = sync_channel(8);
+            for audio in open(opened)? {
+                send.send(audio).unwrap();
+            }
+            senders.borrow_mut().push(send);
+            Ok((receive, RATE, ()))
+        },
+        stop,
+        &|| false,
+        Duration::ZERO,
+        |report| reports.push(report),
+    );
+    (reports, opened)
+}
+
+fn told(reports: &[WakeReport]) -> Vec<WakeProblem> {
+    reports
+        .iter()
+        .filter_map(|report| match report {
+            WakeReport::Off(problem) => Some(*problem),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_wake_word_that_cannot_start_is_told_to_the_user_once() {
+    let on = || AtomicBool::new(false);
+    let silent = |_| Ok(Vec::new());
+    let missing = |problem| Err((problem, "not there".to_string()));
+    let (reported, opened) = reports(missing(WakeProblem::Model), "", &on(), silent);
+    assert_eq!(
+        reported,
+        [
+            WakeReport::Trouble("not there".to_string()),
+            WakeReport::Off(WakeProblem::Model)
+        ]
+    );
+    assert_eq!(opened, 0);
+    assert!(WakeProblem::Model.message().contains("voice model"));
+    assert!(WakeProblem::Library.message().contains("libvosk"));
+
+    let (reported, _) = reports(Ok(Fake::default()), "stop it", &on(), silent);
+    assert_eq!(told(&reported), [WakeProblem::Phrase]);
+
+    // No microphone to open, asked for again and again: told once.
+    let none = |_| Err("no device".to_string());
+    let (reported, opened) = reports(Ok(Fake::default()), "", &on(), none);
+    assert_eq!(told(&reported), [WakeProblem::Microphone]);
+    assert_eq!(opened, 3);
+    assert_eq!(
+        reported
+            .iter()
+            .filter(|r| matches!(r, WakeReport::Trouble(_)))
+            .count(),
+        3
+    );
+
+    // One that stops while it listens comes back: nothing for the user.
+    let unplugged = |_| Ok(vec![Audio::Lost("unplugged".to_string())]);
+    let (reported, _) = reports(Ok(Fake::default()), "", &on(), unplugged);
+    assert_eq!(told(&reported), []);
+
+    // Turned off while the model was loading: nothing is told.
+    let off = AtomicBool::new(true);
+    let (reported, _) = reports(missing(WakeProblem::Library), "", &off, silent);
+    assert_eq!(told(&reported), []);
 }

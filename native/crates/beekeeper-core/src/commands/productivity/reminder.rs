@@ -8,6 +8,7 @@ use super::shared::{
     pending_question, remaining_text,
 };
 use crate::commands::time::{Unmarked, word_at};
+use crate::commands::web::js::{self, patterns};
 use crate::commands::words::match_leading_verb;
 use crate::commands::{Context, Found, Input};
 
@@ -81,11 +82,44 @@ fn match_answer(input: &Input, context: &Context) -> Option<Found> {
     let asked = pending_question(context, "reminder", "reminder-time")?;
     let text = asked.get("text").and_then(Value::as_str)?;
     let day = asked.get("day").and_then(Value::as_str);
-    let at = find_answered_time(input, context, day, Unmarked::Next)?;
+    let at = find_answered_time(input, context, day, Unmarked::Next)
+        .or_else(|| part_of_day_answered(&input.text, context, day))?;
     Some(Found {
         score: 0.6,
         slots: json!({ "text": text, "at": number(at) }),
     })
+}
+
+/// A part of a day as the whole answer ("tonight", "tomorrow morning", "in the evening"), or "tomorrow" alone, at the
+/// hour that it most often means; the reminder's card says which time it is.
+fn part_of_day_answered(text: &str, context: &Context, day: Option<&str>) -> Option<f64> {
+    let text = text.strip_prefix("make it ").unwrap_or(text);
+    let found = js::captures(&PART_OF_DAY, text)?;
+    let group = |at: usize| found.get(at).copied().flatten();
+    let part = group(2).unwrap_or("morning");
+    let named = group(3).or_else(|| match group(1) {
+        Some("this") => Some("today"),
+        Some(day) => Some(day),
+        None if part == "tonight" => Some(part),
+        None => day,
+    });
+    let hour = match part {
+        "morning" => "9 am",
+        "afternoon" => "3 pm",
+        "evening" => "6 pm",
+        _ => "8 pm",
+    };
+    let words: Vec<String> = named
+        .into_iter()
+        .chain(["at"])
+        .chain(hour.split(' '))
+        .map(str::to_string)
+        .collect();
+    find_schedule_time(&words, context, Unmarked::Next, false).map(|found| found.at)
+}
+
+patterns! {
+    PART_OF_DAY = r"^(?:(?:in|at|for|by) )?(?:(today|tomorrow|this) )?(?:(?:in|at) )?(?:the )?(morning|afternoon|evening|night|tonight)$|^(tomorrow)$";
 }
 
 pub(super) fn match_reminder(input: &Input, context: &Context) -> Option<Found> {
@@ -101,7 +135,7 @@ pub(super) fn match_reminder(input: &Input, context: &Context) -> Option<Found> 
     };
 
     let rest = tokens.get(lead.from..).unwrap_or_default();
-    let time = find_schedule_time(rest, context, Unmarked::Next);
+    let time = find_schedule_time(rest, context, Unmarked::Next, true);
     let repeat = find_repetition(rest);
     let day_only = if time.is_none() {
         find_day_word(rest)

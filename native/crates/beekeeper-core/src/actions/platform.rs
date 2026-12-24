@@ -3,6 +3,7 @@
 
 use crate::apps::InstalledApp;
 use crate::processes::RunningProcess;
+use crate::scroll::service::Shown;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -45,6 +46,24 @@ pub struct Battery {
     pub minutes_remaining: Option<u32>,
 }
 
+/// The figures of "system info" (`SystemInfoData`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SystemInfo {
+    /// e.g. "Windows 11 Enterprise (build 26100)".
+    pub os: String,
+    pub cpu_name: String,
+    pub cores: usize,
+    /// 0 to 100, to one decimal.
+    pub cpu_percent: f64,
+    pub memory_total: u64,
+    pub memory_used: u64,
+    /// The system drive: "C:" on Windows, "/" elsewhere.
+    pub drive: String,
+    pub disk_total: u64,
+    pub disk_free: u64,
+    pub uptime_seconds: u64,
+}
+
 /// Why a JSON request failed (`HttpFailure`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FetchError {
@@ -70,7 +89,21 @@ pub trait Platform {
     fn brightness(&self) -> Result<Option<u8>, SystemError>;
     fn set_brightness(&self, percent: u8) -> Result<u8, SystemError>;
     fn battery(&self) -> Result<Battery, SystemError>;
+    /// Takes a moment: the processor's load is measured over it.
+    fn system_info(&self) -> Result<SystemInfo, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "System information can't be read here yet.",
+        ))
+    }
     fn lock(&self) -> Result<(), SystemError>;
+    /// Sets dark (`Some(true)`) or light colours, or toggles (`None`); true when they are dark now.
+    fn set_dark_mode(&self, _dark: Option<bool>) -> Result<bool, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "The theme can't be changed here yet.",
+        ))
+    }
     /// The programs that have windows (`windows.ps1`).
     fn open_windows(&self) -> Result<Vec<RunningProcess>, SystemError> {
         Err(SystemError::new(
@@ -99,6 +132,10 @@ pub trait Platform {
             ErrorKind::Unsupported,
             "Apps can't be listed here yet.",
         ))
+    }
+    /// Why apps may be missing from the last `installed_apps`, when some could not be listed.
+    fn apps_unlisted(&self) -> Option<SystemError> {
+        None
     }
     /// Plays, pauses, stops or skips what plays.
     fn control_media(&self, _action: MediaAction) -> Result<MediaOutcome, SystemError> {
@@ -147,6 +184,10 @@ pub trait Platform {
     fn start_dictation(&self) -> bool {
         false
     }
+    /// Puts text on the clipboard; false when it could not.
+    fn copy_text(&self, _text: &str) -> bool {
+        false
+    }
     /// Puts a PNG on the clipboard.
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         Err(SystemError::new(
@@ -189,6 +230,10 @@ pub struct Picture {
     pub png: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    /// What it shows, where that could be told as it was taken.
+    pub shows: Option<Shown>,
+    /// The latest capture for Capture Studio that had been asked for when it was taken.
+    pub asked: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

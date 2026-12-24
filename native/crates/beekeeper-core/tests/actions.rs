@@ -5,13 +5,15 @@ use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
     Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
-    Pending, Picture, Platform, Run, Stops, SystemError, Ticket, TimerBook, Volume, WeatherCache,
-    answer, confirm, submit,
+    Pending, Picture, Platform, Run, Stops, SystemError, SystemInfo, Ticket, TimerBook, Volume,
+    WeatherCache, answer, confirm, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::studio::{Session, Taken, keep_long, new_capture};
+use beekeeper_core::studio::{
+    Captures, Dismiss, Session, Taken, hand_over, keep_long, new_capture,
+};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -27,8 +29,14 @@ struct Fake {
     cancel: Option<Arc<Mutex<Confirmations>>>,
     /// An app called "Browser" is installed too.
     browser_app: bool,
+    /// Two apps with names of five words are installed too.
+    long_named_apps: bool,
+    /// The Store's apps could not be listed.
+    unlisted: bool,
     /// Stops while a picture is saved, which then cannot be taken away.
     stuck: Option<Stops>,
+    /// The clipboard refuses pictures.
+    no_copy: bool,
 }
 
 impl Fake {
@@ -86,6 +94,24 @@ impl Platform for Fake {
             minutes_remaining: Some(135),
         })
     }
+    fn system_info(&self) -> Result<SystemInfo, SystemError> {
+        Ok(SystemInfo {
+            os: "Windows 11 Pro (build 26100)".into(),
+            cpu_name: "Test CPU".into(),
+            cores: 8,
+            cpu_percent: 12.4,
+            memory_total: 16 << 30,
+            memory_used: 13 << 29,
+            drive: "C:".into(),
+            disk_total: 2 << 40,
+            disk_free: 512 << 30,
+            uptime_seconds: 3 * 86_400 + 4 * 3600 + 59,
+        })
+    }
+    fn set_dark_mode(&self, dark: Option<bool>) -> Result<bool, SystemError> {
+        self.note(format!("dark {dark:?}"));
+        Ok(dark.unwrap_or(true))
+    }
     fn lock(&self) -> Result<(), SystemError> {
         self.note("lock".into());
         Ok(())
@@ -140,6 +166,8 @@ impl Platform for Fake {
             png: vec![1],
             width: 1920,
             height: 1080,
+            shows: None,
+            asked: 0,
         })
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
@@ -163,9 +191,16 @@ impl Platform for Fake {
     fn notify(&self, title: &str, body: &str) {
         self.note(format!("notify {title}: {body}"));
     }
+    fn copy_text(&self, text: &str) -> bool {
+        self.note(format!("copy text {text}"));
+        true
+    }
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         self.note("copy".into());
-        Ok(())
+        match self.no_copy {
+            true => Err(SystemError::new(ErrorKind::Failed, "In use.")),
+            false => Ok(()),
+        }
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
@@ -185,7 +220,15 @@ impl Platform for Fake {
         if self.browser_app {
             apps.push(shortcut("Browser"));
         }
+        if self.long_named_apps {
+            apps.push(shortcut("Review Suite Dashboard Enterprise Alpha"));
+            apps.push(shortcut("Review Suite Dashboard Enterprise Beta"));
+        }
         Ok(apps)
+    }
+    fn apps_unlisted(&self) -> Option<SystemError> {
+        self.unlisted
+            .then(|| SystemError::new(ErrorKind::Failed, "The Store apps could not be listed."))
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
@@ -228,6 +271,7 @@ fn ask(
         notes: &Mutex::default(),
         confirms: &Mutex::default(),
         ticket: &Stops::default().request(),
+        last_answer: None,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -347,6 +391,7 @@ struct Kept {
     timers: Mutex<TimerBook>,
     notes: Mutex<NoteBook>,
     turns: Mutex<Vec<Turn>>,
+    last_answer: Mutex<Option<(u64, String)>>,
     confirms: Arc<Mutex<Confirmations>>,
     stops: Stops,
     ids: Cell<u32>,
@@ -380,6 +425,7 @@ fn with_machine<T>(
         timers: &kept.timers,
         notes: &kept.notes,
         turns: &kept.turns,
+        last_answer: &kept.last_answer,
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now,
         confirms: &kept.confirms,
@@ -546,12 +592,184 @@ fn new_capture_writes_nothing_once_ended_or_read_only() {
 }
 
 #[test]
+fn system_info_says_what_was_asked() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let ask = |text: &str| send(&fake, &kept, text, &json!({}));
+    let overview = ask("system info");
+    assert_eq!(
+        overview["speech"],
+        "CPU 12 percent, memory 41 percent, 512 GB free on drive C:."
+    );
+    let card = &overview["cards"][0];
+    assert_eq!(card["kind"], "sysinfo");
+    assert_eq!(card["memory"]["usagePercent"], 40.6);
+    assert_eq!(card["disk"]["usagePercent"], 75.0);
+    assert_eq!(
+        ask("how much ram do i have")["speech"],
+        "You're using 6.5 GB of 16 GB of memory, about 41 percent."
+    );
+    assert_eq!(
+        ask("how much disk space is free")["speech"],
+        "You have 512 GB free on drive C:, out of 2 TB."
+    );
+    assert_eq!(
+        ask("cpu usage")["speech"],
+        "CPU usage is 12 percent on your 8-core Test CPU."
+    );
+    assert_eq!(
+        ask("how long has my pc been on")["speech"],
+        "Your PC has been on for 3 days and 4 hours."
+    );
+}
+
+#[test]
+fn a_search_and_a_step_are_both_done() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let both = send(
+        &fake,
+        &kept,
+        "Search for cats and set a timer for 5 minutes",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[0],
+        "open https://www.bing.com/search?q=cats"
+    );
+    assert_eq!(both["cards"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        both["speech"],
+        "Searching Bing for cats. Timer set for 5 minutes"
+    );
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+    // Nothing here emails, and no command takes the whole: the search is made, and the rest is said not to be done.
+    let searched = send(
+        &fake,
+        &kept,
+        "open google and search for dogs and email them to sam",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[1],
+        "open https://www.google.com/search?q=dogs"
+    );
+    assert_eq!(
+        searched["cards"][1]["detail"],
+        "I did not do \"email them to sam\". Ask for it on its own."
+    );
+    // After a how-to, a step that deletes something kept here is neither done nor searched for.
+    let kept_out = send(
+        &fake,
+        &kept,
+        "search for how to sleep better and delete the reminder",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[2],
+        "open https://www.bing.com/search?q=how%20to%20sleep%20better"
+    );
+    assert_eq!(
+        kept_out["cards"][1]["detail"],
+        "I did not do \"delete the reminder\". Ask for it on its own."
+    );
+}
+
+#[test]
+fn a_how_to_search_deletes_no_note_and_searches_only_the_question() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "take a note buy milk", &json!({}));
+    let searched = send(
+        &fake,
+        &kept,
+        "google how to create a note and delete a note",
+        &json!({}),
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["open https://www.google.com/search?q=how%20to%20create%20a%20note"]
+    );
+    assert_eq!(searched["cards"][1]["title"], "I only searched");
+    let listed = send(&fake, &kept, "show my notes", &json!({}));
+    assert!(listed.to_string().contains("buy milk"), "{listed}");
+}
+
+#[test]
+fn a_rung_alarm_and_short_answers_are_understood() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    for stop in [
+        "stop the alarm",
+        "stop the alarm now",
+        "hey, stop the alarm",
+    ] {
+        let quiet = send(&fake, &kept, stop, &json!({}));
+        assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing", "{stop}");
+    }
+    for (answer, minutes) in [("five", 5), ("hey, five", 5), ("ten minutes now", 10)] {
+        send(&fake, &kept, "set a timer", &json!({}));
+        let timer = send(&fake, &kept, answer, &json!({}));
+        let speech = format!("Timer set for {minutes} minutes");
+        assert_eq!(timer["speech"], speech, "{answer}");
+    }
+    for answer in ["tomorrow morning", "make it tomorrow morning"] {
+        send(&fake, &kept, "remind me to call mom", &json!({}));
+        let reminder = send(&fake, &kept, answer, &json!({}));
+        let speech = reminder["speech"].as_str().unwrap();
+        assert!(
+            speech.contains("tomorrow at 9:00 AM"),
+            "{answer}: {reminder}"
+        );
+    }
+    assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
+fn dark_mode_is_set_and_toggled() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let light = send(&fake, &kept, "switch to light mode", &json!({}));
+    assert_eq!(light["speech"], "Light mode on.");
+    let toggled = send(&fake, &kept, "toggle dark mode", &json!({}));
+    assert_eq!(toggled["cards"][0]["title"], "Dark mode on");
+    let read_only = json!({ "guardian": { "readOnly": true } });
+    send(&fake, &kept, "dark mode", &read_only);
+    assert_eq!(*fake.log.borrow(), ["dark Some(false)", "dark None"]);
+}
+
+#[test]
+fn the_last_answer_is_said_again_and_copied() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let title = |result: &Value| result["cards"][0]["title"].clone();
+    let nothing = send(&fake, &kept, "copy that", &json!({}));
+    assert_eq!(title(&nothing), "Nothing to copy yet");
+    let nothing = send(&fake, &kept, "repeat that", &json!({}));
+    assert_eq!(title(&nothing), "Nothing to repeat yet");
+
+    send(&fake, &kept, "what is 6 times 7", &json!({}));
+    // A card with no text of its own leaves the answer before it.
+    send(&fake, &kept, "lock my pc", &json!({}));
+    let copied = send(&fake, &kept, "copy that", &json!({}));
+    assert_eq!(title(&copied), "Copied to clipboard");
+    assert_eq!(
+        fake.log.borrow().last().map(String::as_str),
+        Some("copy text 42")
+    );
+    let again = send(&fake, &kept, "say that again", &json!({}));
+    assert_eq!(again["speech"], "42");
+}
+
+#[test]
 fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
     let fake = Fake::default();
     let picture = Picture {
         png: vec![1],
         width: 1,
         height: 2,
+        shows: None,
+        asked: 0,
     };
     let settings = json!({ "capture": { "autoCopy": true } });
     // Read-only mode came on while it scrolled.
@@ -571,6 +789,132 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
 }
 
 #[test]
+fn an_idle_preview_closes_after_the_set_time() {
+    let mut dismiss = Dismiss::default();
+    dismiss.arm(3, 1_000);
+    assert_eq!(dismiss.wait(1_000), Some(3_000));
+    assert!(!dismiss.fire(3_999));
+    // What the user does starts the time again.
+    dismiss.activity(false, 3_500);
+    assert!(!dismiss.fire(4_000));
+    assert!(dismiss.fire(6_500));
+    assert!(!dismiss.fire(10_000));
+    // Closed or replaced, or never: nothing is due.
+    dismiss.arm(3, 0);
+    dismiss.disarm();
+    assert_eq!(dismiss.wait(0), None);
+    dismiss.arm(0, 0);
+    assert_eq!(dismiss.wait(0), None);
+}
+
+#[test]
+fn a_preview_stays_while_it_is_worked_at_or_another_capture_runs() {
+    let mut dismiss = Dismiss::default();
+    dismiss.arm(1, 0);
+    // A menu or an edit is open.
+    dismiss.activity(true, 500);
+    assert!(!dismiss.fire(60_000));
+    dismiss.activity(false, 60_000);
+    assert!(dismiss.fire(61_000));
+    // A scroll capture or "New capture" runs.
+    dismiss.arm(1, 0);
+    dismiss.hold();
+    dismiss.activity(false, 500);
+    assert!(!dismiss.fire(60_000));
+    dismiss.release(60_000);
+    assert!(!dismiss.fire(60_999));
+    assert!(dismiss.fire(61_000));
+}
+
+#[test]
+fn a_long_picture_that_cannot_be_copied_is_said_so() {
+    let fake = Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 2,
+        shows: None,
+        asked: 0,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    let kept = keep_long(&settings, &fake, "Long", &picture, &|| false);
+    assert_eq!(kept.saved.as_deref(), Some("/pictures/Long.png"));
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "save Long",
+            "copy",
+            "notify Screenshot not copied: Use Copy in the preview."
+        ]
+    );
+}
+
+#[test]
+fn a_capture_ended_while_it_is_copied_is_not_opened() {
+    let fake = Fake::default();
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 1,
+        shows: None,
+        asked: 0,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    // Esc, "stop", closing the Studio or a later capture while it is copied.
+    let while_copied = || !fake.log.borrow().is_empty();
+    assert!(!hand_over(
+        &settings,
+        &fake,
+        &picture,
+        &|| false,
+        &while_copied
+    ));
+    assert_eq!(*fake.log.borrow(), ["copy"]);
+    // Ended before: not even copied.
+    fake.log.borrow_mut().clear();
+    assert!(!hand_over(&settings, &fake, &picture, &|| false, &|| true));
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+    assert!(hand_over(&settings, &fake, &picture, &|| false, &|| false));
+}
+
+#[test]
+fn a_later_capture_or_closing_the_studio_ends_a_capture() {
+    let captures = Captures::default();
+    // A screenshot is asked for by voice and taken, then "New capture": the voice one does not replace it.
+    let seen = captures.latest();
+    let newer = captures.ask();
+    assert!(captures.follow(seen).is_none());
+    assert!(!captures.ended(newer));
+    // One taken after it takes its place.
+    let voice = captures.follow(captures.latest()).unwrap();
+    assert!(captures.ended(newer));
+    // Closing an earlier preview ends "New capture", not the voice screenshot's preview.
+    captures.close();
+    assert!(!captures.ended(voice));
+    let asked = captures.ask();
+    assert!(captures.ended(voice));
+    captures.close();
+    assert!(captures.ended(asked));
+}
+
+#[test]
+fn new_capture_during_a_scroll_capture_ends_it_and_takes_none() {
+    let captures = Captures::default();
+    assert!(!captures.finish_scroll());
+    let scroll = captures.scroll();
+    assert!(!captures.finishing(scroll));
+    // The screenshot key: the scrolling ends with what it has, and nothing supersedes it.
+    assert!(captures.finish_scroll());
+    assert!(captures.finishing(scroll));
+    assert!(!captures.ended(scroll));
+    captures.scrolled(scroll);
+    assert!(!captures.finish_scroll());
+}
+
+#[test]
 fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
     let fake = Fake::default();
     let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
@@ -578,6 +922,8 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         png: png(0),
         width: 1,
         height: 1,
+        shows: None,
+        asked: 0,
     };
     let saved = Some("/pictures/shot.png".to_string());
     let mut session = Session::new("s".to_string(), picture, saved, NOW);
@@ -624,11 +970,21 @@ fn a_file_at_a_root_is_never_searched_on_the_web() {
         "read the file /[payroll]",
         "open file /$payroll",
         r#"read "/[payroll]""#,
+        // c-sec 170127: words that describe the file, in a folder of the system, typed with its capitals.
+        r"read the error log C:\ProgramData\Acme\deal-price-917.log",
+        // c-adv 233842: names that look like a pattern's escapes are files when they are read.
+        r"read the file at \u2026",
+        r"read the file \t",
+        r"open \d",
     ] {
         let fake = Fake::default();
         let result = send(&fake, &Kept::default(), text, &json!({}));
         assert!(fake.log.borrow().is_empty(), "{text}: {result}");
     }
+    // A question about a pattern is still searched.
+    let fake = Fake::default();
+    send(&fake, &Kept::default(), r"explain \d+ in regex", &json!({}));
+    assert_eq!(fake.log.borrow().len(), 1);
 }
 
 #[test]
@@ -704,6 +1060,43 @@ fn an_app_is_opened_asked_about_or_not_found() {
             "open https://www.youtube.com/",
         ]
     );
+}
+
+#[test]
+fn an_offered_apps_button_still_means_it_after_other_requests_and_is_never_searched() {
+    let fake = Fake {
+        long_named_apps: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let asked = send(&fake, &kept, "open review suite", &json!({}));
+    let button = &asked["cards"][0]["actions"][0];
+    let text = button["text"].as_str().unwrap().to_string();
+    let name = button["label"].as_str().unwrap().replace("Open ", "");
+    send(&fake, &kept, "what time is it", &json!({}));
+    send_from(&fake, &kept, "chip", &text, &json!({}));
+    assert_eq!(*fake.log.borrow(), [format!("launch {name}.lnk")]);
+    // Long after its question, the button opens nothing and searches nothing.
+    kept.at.set(11 * 60_000);
+    let old = send_from(&fake, &kept, "chip", &text, &json!({}));
+    assert_eq!(old["cards"][0]["title"], "I can't find that app any more");
+    assert_eq!(fake.log.borrow().len(), 1);
+}
+
+#[test]
+fn an_app_is_not_called_absent_while_some_could_not_be_listed() {
+    let fake = Fake {
+        unlisted: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let missing = send(&fake, &kept, "open zzqxv", &json!({}));
+    assert_eq!(
+        missing["cards"][0]["title"], "I couldn't look through your apps",
+        "{missing}"
+    );
+    send(&fake, &kept, "open chrome", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["launch Google Chrome.lnk"]);
 }
 
 #[test]

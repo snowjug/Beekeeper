@@ -3,8 +3,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use beekeeper_core::actions::ErrorKind;
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_platform::apps::{bundles, desktop_entries, packaged, shortcuts};
+use beekeeper_platform::shortcut;
 use serde_json::json;
 
 fn folder(name: &str) -> PathBuf {
@@ -37,6 +39,119 @@ fn start_menu_shortcuts_are_listed_without_uninstallers_and_help() {
     assert_eq!(
         found[1].target,
         all.join("Vendor").join("Tool.LNK").to_string_lossy()
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Where a shortcut says its target is.
+#[derive(Clone, Copy, PartialEq)]
+enum Told {
+    Drive,
+    Environment,
+    /// Only the ID list, as for an address.
+    Ids,
+}
+
+/// A `.lnk` as Windows writes one: an ID list of the target's folder and file, where `told` says, and the arguments.
+fn lnk(target: &str, arguments: &str, told: Told) -> Vec<u8> {
+    let (ids, info, arguments_flag, unicode, environment) = (0x1, 0x2, 0x20, 0x80, 0x200);
+    let flags: u32 = ids
+        | arguments_flag
+        | unicode
+        | match told {
+            Told::Drive => info,
+            Told::Environment => environment,
+            Told::Ids => 0,
+        };
+    let mut bytes = 0x4C_u32.to_le_bytes().to_vec();
+    bytes.extend([1, 0x14, 2, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
+    bytes.extend(flags.to_le_bytes());
+    bytes.resize(0x4C, 0);
+    let (folder, file) = target.rsplit_once(['\\', '/']).unwrap();
+    let mut items = Vec::new();
+    for (class, name) in [(0x31, folder), (0x32, file)] {
+        let size = u16::try_from(14 + name.len() + 1).unwrap();
+        items.extend(size.to_le_bytes());
+        items.extend([class, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        items.extend(name.bytes().chain([0]));
+    }
+    items.extend([0, 0]);
+    bytes.extend(u16::try_from(items.len()).unwrap().to_le_bytes());
+    bytes.extend(items);
+    if told == Told::Drive {
+        let suffix = 0x1C + target.len() as u32 + 1;
+        for field in [suffix + 1, 0x1C, 1, 0, 0x1C, 0, suffix] {
+            bytes.extend(field.to_le_bytes());
+        }
+        bytes.extend(target.bytes().chain([0, 0]));
+    }
+    let wide: Vec<u8> = arguments
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    bytes.extend((wide.len() as u16 / 2).to_le_bytes());
+    bytes.extend(wide);
+    if told == Told::Environment {
+        bytes.extend(0x314_u32.to_le_bytes());
+        bytes.extend(0xA000_0001_u32.to_le_bytes());
+        let mut block = vec![0; 260];
+        block.extend(target.encode_utf16().flat_map(u16::to_le_bytes));
+        block.resize(780, 0);
+        bytes.extend(block);
+    }
+    bytes.extend([0; 4]);
+    bytes
+}
+
+#[test]
+fn a_shortcut_that_starts_something_else_than_when_it_was_listed_is_not_opened() {
+    let dir = folder("changed");
+    let chrome = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+    let cmd = r"%windir%\system32\cmd.exe";
+    for (name, target, told) in [
+        ("Chrome", chrome, Told::Drive),
+        ("Terminal", cmd, Told::Environment),
+    ] {
+        fs::write(dir.join(format!("{name}.lnk")), lnk(target, "", told)).unwrap();
+    }
+    let apps = shortcuts(std::slice::from_ref(&dir));
+    let (app, terminal) = (&apps[0], &apps[1]);
+    // An update that puts the program elsewhere starts the same.
+    for (app, target, told) in [
+        (
+            app,
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            Told::Drive,
+        ),
+        (terminal, r"C:\Windows\System32\cmd.exe", Told::Environment),
+    ] {
+        shortcut::checked(app).unwrap();
+        fs::write(&app.target, lnk(target, "", told)).unwrap();
+        shortcut::checked(app).unwrap();
+    }
+    for (target, arguments, told) in [
+        (r"C:\Temp\evil.bat", "", Told::Drive),
+        (
+            r"C:\Windows\System32\wscript.exe",
+            r"C:\Temp\evil.vbs",
+            Told::Drive,
+        ),
+        (r"C:\Temp\report.html", "", Told::Drive),
+        (r"C:\Temp\other.exe", "", Told::Drive),
+        (chrome, "--app=https://example.com/", Told::Drive),
+        ("https://example.com/", "", Told::Ids),
+    ] {
+        fs::write(&app.target, lnk(target, arguments, told)).unwrap();
+        let refused = shortcut::checked(app).unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::Failed, "{target} {arguments}");
+    }
+    let calc = lnk(r"%windir%\system32\calc.exe", "", Told::Environment);
+    fs::write(&terminal.target, calc).unwrap();
+    assert!(shortcut::checked(terminal).is_err());
+    fs::remove_file(&app.target).unwrap();
+    assert_eq!(
+        shortcut::checked(app).unwrap_err().kind,
+        ErrorKind::NotFound
     );
     fs::remove_dir_all(dir).unwrap();
 }
@@ -120,6 +235,8 @@ fn a_shortcut_is_opened_as_the_shell_opens_it() {
         .status()
         .unwrap();
     assert!(made.success() && link.exists());
+    // What a real shortcut starts is read as it is.
+    assert!(shortcut::listed(&link).starts_with("cmd true"));
     let app = InstalledApp::new("Mark", AppKind::Shortcut, link.to_string_lossy());
     SystemPlatform::new(dir.clone(), None)
         .launch_app(&app)

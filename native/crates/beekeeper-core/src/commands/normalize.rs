@@ -32,6 +32,10 @@ static LEADING_FILLERS: LazyLock<[Regex; 5]> = LazyLock::new(|| {
     ]
     .map(regex)
 });
+/// "said volume to thirty": only for a level, which is changed back as easily; a near miss of "set" starts no timer,
+/// alarm or reminder.
+static HEARD_SAID: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^said (?=(?:(?:the|my) )?(?:volume|brightness|sound)\b)"));
 static TRAILING_FILLERS: LazyLock<Regex> =
     LazyLock::new(|| regex(r"[\s,]*\b(?:please|pls|for me|thanks|thank you|right now)$"));
 /// Punctuation at the end, but not the colon of a drive named there ("in d:").
@@ -40,6 +44,8 @@ static TRAILING_MARKS: LazyLock<Regex> = LazyLock::new(|| {
         r"(?:[\s?!.,;]|(?<!\b(?:in|on|from|under|of|through|across|inside|within|drive)(?: (?:my|the|your))? [a-z]):)+$",
     )
 });
+
+static YOU_TUBE: LazyLock<Regex> = LazyLock::new(|| regex(r"\byou tube\b"));
 
 fn strip(pattern: &Regex, text: &str) -> String {
     pattern.replace(text, "").into_owned()
@@ -64,6 +70,8 @@ pub fn normalize(raw: &str) -> Input {
         })
         .collect::<String>()
         .to_lowercase();
+    // The offline recognizer has no "youtube", and writes the two words.
+    let folded = YOU_TUBE.replace_all(&folded, "youtube");
     let mut text = strip(&WAKE_PREFIX, &collapse(&folded));
     for _ in 0..4 {
         let before = text.clone();
@@ -74,6 +82,8 @@ pub fn normalize(raw: &str) -> Input {
             break;
         }
     }
+    // The offline recognizer may write "said" for the "set" that begins a request.
+    text = HEARD_SAID.replace(&text, "set ").into_owned();
     for _ in 0..3 {
         let before = text.clone();
         text = strip(&TRAILING_MARKS, &strip(&TRAILING_FILLERS, &text));

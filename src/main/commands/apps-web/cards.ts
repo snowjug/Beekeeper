@@ -88,8 +88,8 @@ const ALWAYS_A_STEP = String.raw`${NOT_A_PAIR}\band\s+(?:(?:then|please)\s+)?(?:
 const MORE_STEPS = new RegExp(
   String.raw`(?:\bthen\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:${STEP_VERBS}|${MORE_VERBS})\b|${NOT_A_PAIR}\band\s+(?:(?:then|please)\s+)?(?:(?:${STEP_VERBS})\b|(?:${MORE_VERBS})\s+(?:it\b|${COMMAND_OBJECT}))|${ALWAYS_A_STEP}`,
 );
-/** Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"'). */
-export const goesOn = (words: string): boolean => MORE_STEPS.test(maskQuotes(words));
+/** A search of how something is done. */
+export const HOW_TO = /\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b/i;
 
 const STEP_AT = new RegExp(MORE_STEPS.source, 'i');
 
@@ -128,6 +128,20 @@ export function splitStep(words: string): { head: string; step: string; bare: bo
     step: words.slice(at[from]),
     bare: !/\bthen\b|[.?!;]/i.test(plain.slice(head.length, from)),
   };
+}
+
+const ANOTHER_STEP = new RegExp(ALWAYS_A_STEP);
+
+/**
+ * Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"'), and not as part of a how-to that goes on with "and" ("how to set a timer and lock my computer"),
+ * which is one search. Closing, silencing and "remind me" are another step after a how-to too.
+ */
+export function goesOn(words: string): boolean {
+  const masked = maskQuotes(words);
+  if (!MORE_STEPS.test(masked)) return false;
+  if (ANOTHER_STEP.test(masked)) return true;
+  const split = splitStep(words);
+  return split === null || !split.bare || !HOW_TO.test(maskQuotes(split.head));
 }
 
 /**

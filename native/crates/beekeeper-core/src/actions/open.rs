@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{Outcome, Run};
 use crate::apps::{AppMatch, Decision, InstalledApp, Site, decide_launch, rank_apps};
-use crate::commands::web::apps::is_browser_request;
+use crate::commands::web::apps::{is_browser_request, offer_of};
 
 /// How many apps are looked for: what decides is the best and the runner-up, and a few more are offered.
 const LOOKUP: usize = 5;
@@ -20,7 +20,11 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
         return unknown_browser(run);
     }
     let (matches, failed) = match run.platform.installed_apps() {
-        Ok(apps) => (rank_apps(query, &apps, LOOKUP), None),
+        // An app that could not be listed is not called absent.
+        Ok(apps) => (
+            rank_apps(query, &apps, LOOKUP),
+            run.platform.apps_unlisted(),
+        ),
         Err(error) => (Vec::new(), Some(error)),
     };
     match decide_launch(query, &matches) {
@@ -105,12 +109,9 @@ fn which(query: &str, choices: &[AppMatch], run: &Run) -> Outcome {
     }
 }
 
-/// The app that a button of the question named, among those that were offered, and no other.
+/// The app that a button of a question named, among those that it offered, and no other.
 fn chosen(pick: &str, run: &Run) -> Outcome {
-    let offered: Vec<InstalledApp> = run
-        .context
-        .turns
-        .last()
+    let offered: Vec<InstalledApp> = offer_of(pick, run.context)
         .and_then(|turn| turn.context.get("chooseFrom"))
         .and_then(|offered| serde_json::from_value(offered["apps"].clone()).ok())
         .unwrap_or_default();
@@ -119,16 +120,24 @@ fn chosen(pick: &str, run: &Run) -> Outcome {
         return launch(only, run);
     }
     let (title, detail) = if named.is_empty() {
-        (
-            "I can't find that app any more",
-            "Nothing was opened. Say what you want opened again.",
-        )
+        return expired_choice(run);
     } else {
         (
             "More than one app has that name",
             "Nothing was opened. Open it from the Start menu.",
         )
     };
+    Outcome {
+        cards: vec![run.status("warning", "app", title, Some(detail))],
+        speech: Some(format!("{title}.")),
+        ..Outcome::default()
+    }
+}
+
+/// A button whose question is gone: nothing is opened, and its words are not searched.
+pub(super) fn expired_choice(run: &Run) -> Outcome {
+    let title = "I can't find that app any more";
+    let detail = "Nothing was opened. Say what you want opened again.";
     Outcome {
         cards: vec![run.status("warning", "app", title, Some(detail))],
         speech: Some(format!("{title}.")),

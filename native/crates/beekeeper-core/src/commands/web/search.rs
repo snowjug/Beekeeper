@@ -1,5 +1,6 @@
 //! Web and YouTube searches (`apps-web/web-search.ts`, `youtube.ts`, `tidyQuery` of `cards.ts`).
 
+use icu_normalizer::ComposingNormalizerBorrowed;
 use serde_json::json;
 
 use super::js::{self, patterns};
@@ -36,12 +37,63 @@ macro_rules! command_object {
         r"(?:(?:up|down|on|off)\s+)?(?:(?:(?:the|my|a|an)\s+)?(?:chrome|edge|firefox|browser|notepad|calculator|spotify|word|excel|settings|volume|brightness|sound|music|timer|alarm|reminder|note|screenshot|pc|computer|window|app|tab|bluetooth|wi-?fi|lights?)|(?:[\w-]+\s+){0,4}?(?:timer|alarm|reminder|stopwatch)|(?:my|our)\s+(?:[\w-]+\s+){0,2}(?:notes?|documents?|docs?|files?|photos?|pictures?|pdfs?|downloads?|desktop|folders?|e-?mails?|mail|screenshots?|clipboard|history|videos?|music|contacts|calendar))\b"
     };
 }
+/// Verbs that a question names together ("open and close", "how to start and stop"): that "and" starts no step.
+const PAIRED_VERBS: [(&str, &str); 13] = [
+    (r"open(?:s|ing)?", r"clos(?:e|es|ing)|shut"),
+    (r"start(?:s|ing)?", r"stop(?:s|ping)?"),
+    (r"turn(?:ing)?\s+on", r"(?:turn(?:ing)?\s+)?off"),
+    (r"enabl(?:e|es|ing)", r"disabl(?:e|es|ing)"),
+    (r"connect(?:s|ing)?", r"disconnect(?:s|ing)?"),
+    (r"add(?:s|ing)?", r"remov(?:e|es|ing)|delet(?:e|es|ing)"),
+    (r"install(?:s|ing)?", r"uninstall(?:s|ing)?"),
+    (r"cop(?:y|ies|ying)", r"past(?:e|es|ing)"),
+    (r"mut(?:e|es|ing)", r"unmut(?:e|es|ing)"),
+    (r"lock(?:s|ing)?", r"unlock(?:s|ing)?"),
+    (r"zip(?:s|ping)?", r"unzip(?:s|ping)?"),
+    (r"paus(?:e|es|ing)", r"resum(?:e|es|ing)|play(?:s|ing)?"),
+    (r"minimi[sz](?:e|es|ing)", r"maximi[sz](?:e|es|ing)"),
+];
+
+/// No pair of verbs at this "and".
+fn not_a_pair() -> String {
+    PAIRED_VERBS
+        .iter()
+        .map(|(first, second)| {
+            format!(r"(?!(?<=\b(?:{first})(?:\s+\w+)?\s)and\s+(?:then\s+)?(?:{second})\b)")
+        })
+        .collect()
+}
+
 /// Closing or silencing anything, and "remind me", are another step ("… and close discord"): not where the words go on
-/// what is searched for ("close to", "open and close", "how to quit smoking and …").
-macro_rules! always_a_step {
-    () => {
-        r"(?<!\bopen(?:s|ing)?(?:\s+\w+)?\s)\band\s+(?:(?:then|please)\s+)?(?:remind\s+me\b|(?<!\b(?:how|ways?|tips)\b.*)(?:close|quit|exit|kill|mute|unmute)\s+(?!(?:to|by|enough|together|up|down|early|late|smoking|drinking|vaping|signs?|strateg\w*|interviews?|polls?|routes?|doors?)\b)\S)"
-    };
+/// what is searched for ("close to", "how to quit smoking", "close contacts", "songs that remind me of summer").
+fn always_a_step() -> String {
+    [
+        &not_a_pair(),
+        r"\band\s+(?:(?:then|please)\s+)?(?:remind\s+me(?!\s+of\b)\b|(?<!\b(?:how\s+(?:to|do\s+(?:i|you))|tips\s+(?:to|for)|ways?\s+to)\s+(?:close|quit|exit|kill|mute|unmute)\b[^.?!]*)(?:close|quit|exit|kill|mute|unmute)\s+(?!(?:to|by|enough|together|up|down|early|late|smoking|drinking|vaping|signs?|strateg\w*|interviews?|polls?|routes?|doors?|contacts?|friends?|family|calls?|range|matches|encounters?|combat|ties|relationships?|proximity)\b)\S)",
+    ]
+    .concat()
+}
+
+/// A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",
+/// "… cats. save it") is not only a search.
+fn more_steps() -> String {
+    [
+        r"(?:\bthen\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:",
+        step_verbs!(),
+        "|",
+        more_verbs!(),
+        r")\b|",
+        &not_a_pair(),
+        r"\band\s+(?:(?:then|please)\s+)?(?:(?:",
+        step_verbs!(),
+        r")\b|(?:",
+        more_verbs!(),
+        r")\s+(?:it\b|",
+        command_object!(),
+        "))|",
+        &always_a_step(),
+    ]
+    .concat()
 }
 
 patterns! {
@@ -74,25 +126,81 @@ patterns! {
     BROWSER_THEN = concat!("^", open_browser!(), r"(search|look\s?up|find|google)\s+(.+)$");
     // A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",
     // "… cats. save it") is not only a search.
-    MORE_STEPS = concat!(
-        r"(?:\bthen\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:",
-        step_verbs!(),
-        "|",
-        more_verbs!(),
-        r")\b|\band\s+(?:(?:then|please)\s+)?(?:(?:",
-        step_verbs!(),
-        r")\b|(?:",
-        more_verbs!(),
-        r")\s+(?:it\b|",
-        command_object!(),
-        "))|",
-        always_a_step!()
-    );
+    MORE_STEPS = &more_steps();
+    ANOTHER_STEP = &always_a_step();
+    // A search of how something is done.
+    HOW_TO = r"(?i)\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b";
+    STEP_AT = &format!("(?i){}", more_steps());
+    // What leads from a search into its step, at the end of the one and the start of the other.
+    STEP_END = r"(?i)[\s,;.?!]+(?:(?:and|then|please)\b\s*)*$";
+    STEP_START = r"(?i)^[\s,;.?!]*(?:(?:and|then|please)\b\s*)*";
+    LINKED = r"(?i)\bthen\b|[.?!;]";
 }
 
-/// Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"').
+/// Whether words ask how something is done.
+pub fn asks_how(words: &str) -> bool {
+    js::test(&HOW_TO, words)
+}
+
+/// Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"'), and not as part of a
+/// how-to that goes on with "and" ("how to set a timer and lock my computer"), which is one search. Closing, silencing
+/// and "remind me" are another step after a how-to too.
 fn goes_on(words: &str) -> bool {
-    js::test(&MORE_STEPS, &mask_quotes(words))
+    let masked = mask_quotes(words);
+    if !js::test(&MORE_STEPS, &masked) {
+        return false;
+    }
+    js::test(&ANOTHER_STEP, &masked)
+        || split_step(words).is_none_or(|split| !split.bare || !asks_how(&mask_quotes(split.head)))
+}
+
+/// The words in the form that the commands read them in (NFKC, straight quotes), and where each of its bytes was
+/// written.
+fn as_read(words: &str) -> (String, Vec<usize>) {
+    let nfkc = ComposingNormalizerBorrowed::new_nfkc();
+    let mut plain = String::new();
+    let mut at = Vec::new();
+    for (written, c) in words.char_indices() {
+        let read: String = nfkc
+            .normalize(c.encode_utf8(&mut [0; 4]))
+            .chars()
+            .map(|c| match c {
+                '\u{201c}' | '\u{201d}' => '"',
+                '\u{2018}' | '\u{2019}' | '\u{201b}' => '\'',
+                other => other,
+            })
+            .collect();
+        at.extend(std::iter::repeat_n(written, read.len()));
+        plain.push_str(&read);
+    }
+    at.push(words.len());
+    (plain, at)
+}
+
+/// The words up to the step that they go on to, and that step ("search for cats" and "close discord"), both as they were
+/// written (an address and a note keep their capitals).
+pub struct Split<'a> {
+    pub head: &'a str,
+    pub step: &'a str,
+    /// Only "and" leads to it: no "then", no mark.
+    pub bare: bool,
+}
+
+/// None when the words go on to no other step.
+pub fn split_step(words: &str) -> Option<Split<'_>> {
+    let (plain, at) = as_read(words);
+    let (found, _) = js::find_from(&STEP_AT, &mask_quotes(&plain), 0)?;
+    let head = js::replace_first(&STEP_END, &plain[..found], "");
+    let step = js::replace_first(&STEP_START, &plain[found..], "");
+    if head.is_empty() || step.is_empty() {
+        return None;
+    }
+    let from = plain.len() - step.len();
+    Some(Split {
+        head: &words[..at[head.len()]],
+        step: &words[at[from]..],
+        bare: !js::test(&LINKED, &plain[head.len()..from]),
+    })
 }
 
 /// Whitespace collapsed, and no longer than a search may be.

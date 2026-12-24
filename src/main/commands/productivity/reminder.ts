@@ -76,6 +76,34 @@ function leadingReminder(
   };
 }
 
+/** A part of a day as the whole answer ("tonight", "tomorrow morning", "in the evening"), and "tomorrow" alone. */
+const PART_OF_DAY =
+  /^(?:(?:in|at|for|by) )?(?:(?<day>today|tomorrow|this) )?(?:(?:in|at) )?(?:the )?(?<part>morning|afternoon|evening|night|tonight)$|^(?<only>tomorrow)$/;
+/** The hour that a part of a day most often means; the card of the reminder says which time it is. */
+const PART_HOURS: Readonly<Record<string, string>> = {
+  morning: '9 am',
+  afternoon: '3 pm',
+  evening: '6 pm',
+  night: '8 pm',
+  tonight: '8 pm',
+};
+
+function partOfDayAnswered(text: string, now: Date, day: string | undefined): number | null {
+  const found = PART_OF_DAY.exec(text.replace(/^make it /, ''))?.groups;
+  if (found === undefined) return null;
+  const { part = 'morning' } = found;
+  const named =
+    found['only'] ??
+    (found['day'] === 'this' ? 'today' : found['day']) ??
+    (part === 'tonight' ? part : day);
+  const words = [
+    ...(named === undefined ? [] : [named]),
+    'at',
+    ...(PART_HOURS[part] ?? '').split(' '),
+  ];
+  return findScheduleTime(words, now)?.at ?? null;
+}
+
 /** Answers to "What should I remind you about?" / "When should I remind you?". */
 function matchAnswer(
   input: NormalizedInput,
@@ -103,7 +131,7 @@ function matchAnswer(
   const needsTime = pendingQuestion(ctx, 'reminder', 'reminder-time');
   if (needsTime !== null && typeof needsTime.text === 'string') {
     const day = typeof needsTime.day === 'string' ? needsTime.day : undefined;
-    const at = findAnsweredTime(input, ctx.now, day);
+    const at = findAnsweredTime(input, ctx.now, day) ?? partOfDayAnswered(input.text, ctx.now, day);
     if (at !== null) return { slots: { text: needsTime.text, at }, score: 0.6 };
   }
   return null;

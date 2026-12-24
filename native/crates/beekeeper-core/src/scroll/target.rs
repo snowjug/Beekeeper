@@ -13,6 +13,8 @@ pub struct ScreenWindow {
     /// The program's file name, without ".exe".
     pub app: String,
     pub title: String,
+    /// Only the beginning of the title could be read.
+    pub title_cut: bool,
     pub bounds: Area,
     /// One of Beekeeper's.
     pub own: bool,

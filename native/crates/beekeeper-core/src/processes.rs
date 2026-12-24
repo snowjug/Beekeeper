@@ -26,6 +26,10 @@ struct Lists {
     no_force: Vec<String>,
     /// Never scrolled, whatever the rules say: secrets and shells.
     blocked: Vec<String>,
+    /// Programs whose one process has the windows of many things (the tabs of shells and of web pages, folders), all of
+    /// which a close ends: they are taken by their own names only, never by the title of one of those things.
+    #[serde(rename = "holdsMany")]
+    holds_many: Vec<String>,
 }
 
 static LISTS: LazyLock<Lists> = LazyLock::new(|| {
@@ -71,21 +75,6 @@ const FILE_MANAGERS: [&str; 8] = [
     "caja",
 ];
 
-/// The programs whose one process has the windows of many things (the tabs of shells and of web pages, folders), all of
-/// which a close ends: what is said aloud names them by their own name, never by the title of one of those things.
-const HOLDS_MANY: [&str; 10] = [
-    "windowsterminal",
-    "conhost",
-    "openconsole",
-    "chrome",
-    "msedge",
-    "firefox",
-    "brave",
-    "opera",
-    "vivaldi",
-    "explorer",
-];
-
 /// A name without its separators, and with the signs that make it another program kept: "notepad++" is not "notepad".
 fn compact(name: &str) -> String {
     normalize_app_name(name).replace(' ', "")
@@ -110,7 +99,10 @@ pub fn match_processes(query: &str, windows: &[RunningProcess], self_pid: u32) -
     let hits = match_aliases(&variants, !reads_exactly());
     let score = |window: &RunningProcess| {
         let image = compact(&window.name);
-        let tail = if reads_exactly() && HOLDS_MANY.contains(&image.as_str()) {
+        let program = window.name.to_lowercase();
+        // A request for a folder or a place never closes Explorer (see below): its title still says that one was meant.
+        let place = program == "explorer" && hits.iter().any(|(alias, _)| alias.place);
+        let tail = if LISTS.holds_many.contains(&program) && !place {
             String::new()
         } else {
             title_tail(&window.title)

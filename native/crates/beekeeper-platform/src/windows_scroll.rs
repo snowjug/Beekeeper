@@ -26,7 +26,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
-use crate::windows::{app_pid, class_name, pixels_of, process_name, window_text};
+use crate::windows::{app_pid, class_name, pixels_of, process_name, window_title};
 
 const WHEEL_DELTA: f64 = 120.0;
 /// The virtual keys: the mouse buttons and every key of the keyboard.
@@ -133,11 +133,13 @@ fn screen_window(window: HWND) -> Option<ScreenWindow> {
         || (app.eq_ignore_ascii_case("explorer")
             && class != "CabinetWClass"
             && class != "ExploreWClass");
+    let (title, title_cut) = window_title(window);
     Some(ScreenWindow {
         id: window as u64,
         pid,
         app,
-        title: window_text(window),
+        title,
+        title_cut,
         bounds,
         own: pid == std::process::id(),
         click_through: style & WS_EX_TRANSPARENT != 0,
@@ -152,9 +154,15 @@ fn pointer() -> Option<Point> {
     (unsafe { GetCursorPos(&mut at) } != 0).then_some(Point { x: at.x, y: at.y })
 }
 
-/// The part of the screen under the pointer that is free of the taskbar.
-fn work_area() -> Option<Area> {
+/// The screen under the pointer: the whole of it, and the part that is free of the taskbar.
+fn areas() -> Option<(Area, Area)> {
     let at = pointer()?;
+    let area = |rect: RECT| Area {
+        x: rect.left,
+        y: rect.top,
+        width: rect.right - rect.left,
+        height: rect.bottom - rect.top,
+    };
     // SAFETY: the structure says its size, and is written by the call.
     unsafe {
         let mut monitor: MONITORINFO = std::mem::zeroed();
@@ -163,13 +171,7 @@ fn work_area() -> Option<Area> {
         if GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut monitor) == 0 {
             return None;
         }
-        let work = monitor.rcWork;
-        Some(Area {
-            x: work.left,
-            y: work.top,
-            width: work.right - work.left,
-            height: work.bottom - work.top,
-        })
+        Some((area(monitor.rcMonitor), area(monitor.rcWork)))
     }
 }
 
@@ -177,8 +179,10 @@ impl ScrollSystem for Desktop {
     fn screen(&mut self) -> Result<Screen, String> {
         // SAFETY: no arguments.
         let front = unsafe { GetForegroundWindow() };
+        let (monitor, work) = areas().ok_or("The screen could not be read.")?;
         Ok(Screen {
-            work: work_area().ok_or("The screen could not be read.")?,
+            monitor,
+            work,
             windows: top_windows()
                 .into_iter()
                 .filter_map(screen_window)

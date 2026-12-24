@@ -108,6 +108,16 @@ describe('asking how long', () => {
     expect(h.timers.list()).toHaveLength(1);
   });
 
+  it.each(['five', '5', 'make it five minutes'])(
+    'takes "%s" as five minutes when it asked how long',
+    async (words) => {
+      const h = createHarness();
+      const question = await execute(h, timerCommand, 'set a timer');
+      const answer = await execute(h, timerCommand, words, [turnAfter(h, 'timer', question)]);
+      expect(answer.speech).toBe('Timer set for 5 minutes');
+    },
+  );
+
   it('remembers the label while waiting for the duration', async () => {
     const h = createHarness();
     const question = await execute(h, timerCommand, 'start a timer for pasta');

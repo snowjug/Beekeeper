@@ -24,6 +24,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 pub use normalize::Input;
+use web::js::{self, patterns};
 
 /// The user's time zone: instants are read as its local time and back, as JavaScript's `Date` does.
 pub trait Zone {
@@ -127,6 +128,9 @@ pub struct Intent {
 /// Matches scoring below this are ignored.
 const MIN_SCORE: f64 = 0.5;
 
+/// A score from which a command is sure of the words.
+const SURE: f64 = 0.9;
+
 /// Compiles the patterns that the matchers read with, which are made when first used, so that the first request is
 /// answered as fast as the next one (most of a second on a fast PC).
 pub fn warm_up() {
@@ -184,47 +188,87 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
     }
     // A search of the user's own things on this PC is never taken by a command that sends words out of it.
     let local = this_pc::keeps_said(&input.raw);
-    words::exactly(context.heard, || {
-        if let Some(found) = web::apps::offered_choice(&input, context) {
-            return Some(("open-app", found));
-        }
-        let mut best: Option<(&'static str, Found, i32, u32)> = None;
-        for (id, matcher) in matchers() {
-            if answering.is_some_and(|asked| asked != id) {
-                continue;
+    let read = |input: &Input| {
+        words::exactly(context.heard, || {
+            if let Some(found) = web::apps::offered_choice(input, context) {
+                return Some(("open-app", found));
             }
-            let Some(entry) = REGISTRY.iter().find(|entry| entry.id == id) else {
-                continue;
-            };
-            if local && entry.sends_words {
-                continue;
-            }
-            let Some(mut found) = matcher(&input, context) else {
-                continue;
-            };
-            if found.score.is_nan() || found.score < MIN_SCORE {
-                continue;
-            }
-            found.score = found.score.min(1.0);
-            let beats = best.as_ref().is_none_or(|(_, other, priority, number)| {
-                if (found.score - other.score).abs() > 1e-9 {
-                    found.score > other.score
-                } else if entry.priority != *priority {
-                    entry.priority > *priority
-                } else {
-                    entry.number < *number
+            let mut best: Option<(&'static str, Found, i32, u32)> = None;
+            for (id, matcher) in matchers() {
+                if answering.is_some_and(|asked| asked != id) {
+                    continue;
                 }
-            });
-            if beats {
-                best = Some((id, found, entry.priority, entry.number));
+                let Some(entry) = REGISTRY.iter().find(|entry| entry.id == id) else {
+                    continue;
+                };
+                if local && entry.sends_words {
+                    continue;
+                }
+                let Some(mut found) = matcher(input, context) else {
+                    continue;
+                };
+                if found.score.is_nan() || found.score < MIN_SCORE {
+                    continue;
+                }
+                found.score = found.score.min(1.0);
+                let beats = best.as_ref().is_none_or(|(_, other, priority, number)| {
+                    if (found.score - other.score).abs() > 1e-9 {
+                        found.score > other.score
+                    } else if entry.priority != *priority {
+                        entry.priority > *priority
+                    } else {
+                        entry.number < *number
+                    }
+                });
+                if beats {
+                    best = Some((id, found, entry.priority, entry.number));
+                }
+            }
+            best.map(|(id, found, _, _)| (id, found))
+        })
+    };
+    let mut best = read(&input);
+    let mut used = None;
+    let sure = |found: &Option<(&str, Found)>| found.as_ref().is_some_and(|f| f.1.score >= SURE);
+    if !sure(&best) {
+        // An answer to a question is never sure ("five"): when nothing reads the words as they are, the asking command's
+        // answer is taken.
+        let waiting = best.is_none().then(|| asking(context)).flatten();
+        // Without the greeting first, and without "now" only if that is not enough: a note said after a greeting keeps
+        // its "now".
+        let greeted = js::replace_first(&GREETING, &input.text, "");
+        for bare in [greeted.clone(), js::replace_first(&NOW_AFTER, &greeted, "")] {
+            if bare == input.text || bare.is_empty() {
+                continue;
+            }
+            let plain = Input {
+                raw: input.raw.clone(),
+                tokens: bare.split(' ').map(str::to_string).collect(),
+                text: bare,
+            };
+            let again = read(&plain);
+            if sure(&again) || again.as_ref().is_some_and(|(id, _)| waiting == Some(*id)) {
+                (best, used) = (again, Some(plain));
+                break;
             }
         }
-        best.map(|(id, found, _, _)| (id, found))
-    })
-    .map(|(id, found)| Intent {
+    }
+    best.map(|(id, found)| Intent {
         id,
         score: found.score,
         slots: found.slots,
-        input,
+        input: used.unwrap_or(input),
     })
+}
+
+/// `text` without a greeting before it and a "now" after it.
+pub(crate) fn without_greeting_and_now(text: &str) -> String {
+    js::replace_first(&NOW_AFTER, &js::replace_first(&GREETING, text, ""), "")
+}
+
+patterns! {
+    // Greetings before a request ("hey there, open chrome"), and "now" after it ("take a screenshot now"): read without
+    // them when no command is sure with them.
+    GREETING = r"^(?:(?:hey|hi|hello|yo|alright|all right)(?: there)?[\s,]+)+";
+    NOW_AFTER = r"\s+now$";
 }

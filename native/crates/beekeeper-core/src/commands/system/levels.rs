@@ -216,10 +216,19 @@ fn found(score: f64, slots: Value) -> Found {
 
 static PERCENT_SIGN: LazyLock<Regex> = LazyLock::new(|| regex(r"([0-9])\s*%"));
 
+/// "set volume two thirty": "to" as it is often heard, before the number of the level. A number on its own ("volume
+/// two") stays one.
+static HEARD_TO: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"\b(volume|sound|brightness|level)\s+(?:two|too)\s+(?=(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a\s+hundred|hundred|[0-9]+)\b)",
+    )
+});
+
 /// The text with its one number as "#", and that number. None when it has two ("volume 40 50").
 fn prepare(text: &str) -> Option<(String, Option<f64>)> {
+    let heard = HEARD_TO.replace_all(text, "$1 to ");
     let spelled = PERCENT_SIGN
-        .replace_all(text, "$1 percent")
+        .replace_all(&heard, "$1 percent")
         .replace('%', " percent ");
     let tokens: Vec<String> = spelled.split_whitespace().map(str::to_string).collect();
     let Some(number) = words::find_number(&tokens, 0) else {
@@ -270,24 +279,30 @@ static MUTE: LazyLock<Regex> = LazyLock::new(|| {
         r"^(?<un>un\s?)?mute(?:\s+(?:the\s+|my\s+)?(?:volume|sound|audio|speakers?|pc|computer|laptop|system))?$",
     )
 });
-static TURN_SOUND: LazyLock<[Regex; 2]> = LazyLock::new(|| {
+static TURN_SOUND: LazyLock<[Regex; 3]> = LazyLock::new(|| {
     let sound = r"(?:the\s+|my\s+)?(?:volume|sound|audio|speakers?)";
     [
-        format!(r"^(?:turn|switch)\s+{sound}\s+(?<state>off|on)$"),
+        // "turn the sound off", and said shorter: "sound off", "volume on".
+        format!(r"^(?:(?:turn|switch)\s+)?{sound}\s+(?<state>off|on)$"),
         format!(r"^(?:turn|switch)\s+(?<state>off|on)\s+{sound}$"),
+        // "volume mute", "speakers unmute".
+        format!(r"^{sound}\s+(?<un>un\s?)?mute$"),
     ]
     .map(|pattern| regex(&pattern))
 });
 
 fn mute(text: &str) -> Option<&'static str> {
-    if let Some(found) = captures(&MUTE, text) {
-        return Some(if found.name("un").is_none() {
+    let action = |found: Captures<'_, str>| {
+        if found.name("un").is_none() {
             "mute"
         } else {
             "unmute"
-        });
+        }
+    };
+    if let Some(found) = captures(&MUTE, text).or_else(|| captures(&TURN_SOUND[2], text)) {
+        return Some(action(found));
     }
-    let state = TURN_SOUND
+    let state = TURN_SOUND[..2]
         .iter()
         .find_map(|pattern| captures(pattern, text))?
         .name("state")?

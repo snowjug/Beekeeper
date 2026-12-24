@@ -120,14 +120,20 @@ impl Desktop {
             .unwrap_or_default()
     }
 
-    fn text(&self, window: Window, property: Atom, kind: Atom) -> Option<String> {
+    /// A text property, and whether only its beginning was read.
+    fn text(&self, window: Window, property: Atom, kind: Atom) -> Option<(String, bool)> {
         let reply = self
             .connection
             .get_property(false, window, property, kind, 0, 1024)
             .ok()?
             .reply()
             .ok()?;
-        (!reply.value.is_empty()).then(|| String::from_utf8_lossy(&reply.value).into_owned())
+        (!reply.value.is_empty()).then(|| {
+            let text = String::from_utf8_lossy(&reply.value).into_owned();
+            // One not in UTF-8 is not read in full either.
+            let cut = reply.bytes_after > 0 || text.contains('\u{FFFD}');
+            (text, cut)
+        })
     }
 
     /// Where the window's content is on the root window, when it is mapped.
@@ -172,7 +178,7 @@ impl Desktop {
             .then(|| linux::program_name(pid))
             .flatten()
             .unwrap_or_default();
-        let title = self
+        let (title, title_cut) = self
             .text(window, self.atoms.name, self.atoms.utf8)
             .or_else(|| self.text(window, AtomEnum::WM_NAME.into(), AtomEnum::ANY.into()))
             .unwrap_or_default();
@@ -181,6 +187,7 @@ impl Desktop {
             pid,
             app,
             title,
+            title_cut,
             bounds,
             own: pid == std::process::id(),
             click_through: false,
@@ -231,8 +238,8 @@ impl Desktop {
         })
     }
 
-    /// The monitor under the pointer, without the panels of the desktop.
-    fn work_area(&self) -> Option<Area> {
+    /// The monitor under the pointer, and the part of it that is free of the panels of the desktop.
+    fn areas(&self) -> Option<(Area, Area)> {
         let geometry = self.connection.get_geometry(self.root).ok()?.reply().ok()?;
         let whole = Area {
             x: 0,
@@ -272,10 +279,11 @@ impl Desktop {
             }),
             _ => None,
         };
-        Some(
+        Some((
+            monitor,
             free.and_then(|free| intersect(monitor, free))
                 .unwrap_or(monitor),
-        )
+        ))
     }
 
     fn front(&self) -> Option<u64> {
@@ -289,8 +297,10 @@ impl Desktop {
 
 impl ScrollSystem for Desktop {
     fn screen(&mut self) -> Result<Screen, String> {
+        let (monitor, work) = self.areas().ok_or("The screen could not be read.")?;
         Ok(Screen {
-            work: self.work_area().ok_or("The screen could not be read.")?,
+            monitor,
+            work,
             windows: self.windows(),
             front: self.front(),
         })

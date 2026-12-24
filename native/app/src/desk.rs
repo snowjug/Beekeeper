@@ -29,6 +29,7 @@ pub struct Desk {
     pub timers: Mutex<TimerBook>,
     pub notes: Mutex<NoteBook>,
     pub turns: Mutex<Vec<Turn>>,
+    pub last_answer: Mutex<Option<(u64, String)>>,
     pub confirms: Mutex<Confirmations>,
     /// The user's stops and requests.
     pub stops: Stops,
@@ -89,6 +90,7 @@ impl Desk {
             timers: Mutex::new(load_timers(&timers_file, earlier("timers.json").as_deref())),
             notes: Mutex::new(load_notes(&notes_file, earlier("notes.json").as_deref())),
             turns: Mutex::default(),
+            last_answer: Mutex::default(),
             confirms: Mutex::default(),
             stops: Stops::default(),
             timers_file,

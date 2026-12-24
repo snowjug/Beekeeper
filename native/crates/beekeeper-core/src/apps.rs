@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::commands::words::{
     levenshtein, match_phrase, reads_exactly, similarity, strip_articles, typo_budget,
 };
+use crate::processes::is_blocked;
 
 /// Matches below this score are noise and never returned.
 pub const MIN_APP_SCORE: f64 = 0.5;
@@ -40,6 +41,9 @@ pub struct InstalledApp {
     /// Another app of the same name and kind leads elsewhere and was left out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub twin: bool,
+    /// What a shortcut of the Start menu started when it was listed: one that starts something else is not opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
 }
 
 impl InstalledApp {
@@ -52,6 +56,7 @@ impl InstalledApp {
             kind,
             target: target.into(),
             twin: false,
+            lead: None,
         }
     }
 }
@@ -237,13 +242,48 @@ pub fn display_name(query: &str) -> String {
         .join(" ")
 }
 
-/// The programs that an app of the alias table that `name` names by exactly runs as.
+/// The programs that an app name stands for in a rule (`programsOf` of appPrograms.ts): those of the alias table's apps
+/// that the name is read as (typos and mishearings too), those of the built-in apps of that name, and a shell's word in
+/// it ("PowerShell 7 (x64)").
 pub fn programs_of(name: &str) -> Vec<String> {
-    match_aliases(&query_variants(name), false)
+    let variants = query_variants(name);
+    let mut found: Vec<String> = match_aliases(&variants, true)
         .into_iter()
-        .filter(|(_, exact)| *exact)
         .flat_map(|(alias, _)| alias.processes.iter().cloned())
-        .collect()
+        .collect();
+    found.extend(
+        windows_builtins()
+            .iter()
+            .filter(|builtin| variants.contains(&normalize_app_name(&builtin.name)))
+            .filter_map(|builtin| program_of(&builtin.target)),
+    );
+    found.extend(
+        variants
+            .iter()
+            .flat_map(|variant| variant.split(' '))
+            .filter(|word| is_blocked(word))
+            .map(str::to_string),
+    );
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|program| seen.insert(program.clone()));
+    found
+}
+
+/// The program of a built-in app's target: a console file runs inside "mmc", an address is none.
+fn program_of(target: &str) -> Option<String> {
+    // "ms-settings:", "shell:My Pictures".
+    static URI: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(?:[a-z][a-z0-9.+-]*:|shell:[a-z]+(?: [a-z]+)*)$").expect("a pattern")
+    });
+    if URI.is_match(target).unwrap_or(false) {
+        return None;
+    }
+    let base = target.rsplit(['\\', '/']).next()?.to_lowercase();
+    Some(if base.ends_with(".msc") {
+        "mmc".to_string()
+    } else {
+        base.strip_suffix(".exe").unwrap_or(&base).to_string()
+    })
 }
 
 /// Whether the name is one that an app of the alias table is called by, or nearly.

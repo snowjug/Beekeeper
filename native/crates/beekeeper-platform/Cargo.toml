@@ -13,6 +13,8 @@ arboard = { version = "3", default-features = false, features = ["image-data"] }
 beekeeper-core = { path = "../beekeeper-core" }
 png = "0.18"
 serde_json.workspace = true
+# The system's figures: processor, memory, disk and uptime.
+sysinfo = { version = "0.38", default-features = false, features = ["disk", "system"] }
 # Deleting a picture moves it to the Recycle Bin or the bin of the desktop.
 trash = "5"
 # The system's TLS and certificates, with no C to compile.
@@ -20,7 +22,7 @@ ureq = { version = "3.6", default-features = false, features = ["json", "native-
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # The X protocol in Rust, for the screenshot.
-x11rb = { version = "0.13", features = ["randr", "xtest"] }
+x11rb = { version = "0.13", features = ["randr", "res", "xtest"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"

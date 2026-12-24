@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use beekeeper_core::actions::{
     Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
 };
-use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps};
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::ScrollSystem;
 use core_graphics::display::{CGDisplay, CGRect};
@@ -60,7 +60,13 @@ pub(crate) fn capture() -> Result<Picture, SystemError> {
     }
     let png = png.map_err(|_| screen::not_captured())?;
     let (width, height) = screen::png_size(&png).ok_or_else(screen::not_captured)?;
-    Ok(Picture { png, width, height })
+    Ok(Picture {
+        png,
+        width,
+        height,
+        shows: None,
+        asked: 0,
+    })
 }
 
 /// Where the screen under the pointer is, in the global points that `screencapture -R` takes.
@@ -80,7 +86,9 @@ fn pointer_screen() -> Option<CGRect> {
 }
 
 /// The application bundles of the Mac and of the user, and the Finder.
-pub(crate) fn installed_apps(_: &Path) -> (Vec<InstalledApp>, bool) {
+pub(crate) fn installed_apps(
+    _: &Path,
+) -> (Vec<InstalledApp>, Result<Vec<InstalledApp>, SystemError>) {
     let mut folders = vec![
         PathBuf::from("/Applications"),
         PathBuf::from("/System/Applications"),
@@ -94,7 +102,7 @@ pub(crate) fn installed_apps(_: &Path) -> (Vec<InstalledApp>, bool) {
         "/System/Library/CoreServices/Finder.app",
     );
     let found = std::iter::once(finder).chain(apps::bundles(&folders));
-    (merge_apps(found), true)
+    (found.collect(), Ok(Vec::new()))
 }
 
 pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
@@ -119,6 +127,21 @@ fn about_programs(lines: &str) -> Result<String, SystemError> {
             "macOS did not allow it (System Settings > Privacy & Security > Automation).",
         ))
     }
+}
+
+pub(crate) fn set_dark_mode(_: &SystemPlatform, dark: Option<bool>) -> Result<bool, SystemError> {
+    let to = match dark {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "not dark mode",
+    };
+    let now = about_programs(&format!(
+        "tell application \"System Events\" to tell appearance preferences\n\
+         set dark mode to {to}\n\
+         return dark mode\n\
+         end tell"
+    ))?;
+    Ok(now.trim() == "true")
 }
 
 /// The programs with a window or in the Dock, the Finder too, which `processes::is_protected` keeps from being closed.

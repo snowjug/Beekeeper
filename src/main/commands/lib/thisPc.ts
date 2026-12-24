@@ -485,9 +485,9 @@ const REGEX_ESCAPE = String.raw`(?:\\{1,2}(?:[dwsbntr0-9pfv]|u[0-9a-f]{4}|x[0-9a
 /** Unix's devices, which are no one's files. */
 const DEVICE = String.raw`\/dev\/(?:null|zero|u?random|std(?:in|out|err)|tty)(?![\w.\\/-])`;
 /** What a name at a root starts with: any character of a name, or a space and a word of two letters that is no talk of the slash ("\ in Linux"), or a space and a file's name. */
-const NAMED_AFTER = String.raw`[^\s\\/"?*<>|:]|\x20(?!(?:in|on|is|are|or|and|vs|versus|mean|means|for|with|of|to|from|does|do|the|a|an|key|slash|backslash|symbol|character)\b)[^\s\\/"?*<>|:]{2,}|\x20[^\\/"?*<>|:]*\.\w{1,16}\b`;
-/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\'payroll.txt", "\ payroll", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". */
-const ROOT_FILE = String.raw`(?:\\(?=${NAMED_AFTER})|(?!${DEVICE})\/(?=${NAMED_AFTER}))`;
+const NAMED_AFTER = String.raw`[^\s\\/"?*<>|:]|\x20(?!(?:in|on|is|are|or|and|vs|versus|mean|means|for|with|of|to|from|does|do|the|a|an|key|slash|backslash|symbol|character|operators?|sign|division)\b)[^\s\\/"?*<>|:]{2,}|\x20[^\\/"?*<>|:]*\.\w{1,16}\b`;
+/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\'payroll.txt", "\ payroll", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". One in quotes is a name whatever its words ("\ the payroll"). */
+const ROOT_FILE = String.raw`(?:\\(?=${NAMED_AFTER})|(?!${DEVICE})\/(?=${NAMED_AFTER})|(?<=["'\u2018\u201c])[\\/](?=\x20+[^\s"'\u2019\u201d]))`;
 /** A file or a folder by any path: a drive's, "\" or not ("c:payroll"), one from a folder's variable, or one from a root. */
 const ANY_PATH = String.raw`(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`;
 /** Where a request starts: at the start, after a sentence or a part of one, or after words that lead on to what is asked ("and read …", "i need to copy …", not "how to …"). */
@@ -504,7 +504,7 @@ const NOT_ABOUT = String.raw`(?<!\babout\s+(?:(?:the|a|an)\s+)?['"]?)`;
 const READ_A_FILE = [
   String.raw`\b(?:${OPENERS}|${READS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?${ANY_PATH}`,
   String.raw`(?:${STARTS}(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get)|\b(?:what(?:'?s|\s+is)\s+in(?:side)?|contents\s+of))\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}`,
-  String.raw`\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:(?:start|begin|be|keep|try|go\s+about|best|even|just|ever|\w+ly)\s+){0,3}(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|get|mov(?=ing)|delet(?=ing)|shar(?=ing))(?:ing)?\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}(?<!\b(?:copy|move|save|add|put|install|export|download|get|go)\b[^\\/]*?\s(?:to|into)\s+['"]?)${ANY_PATH}`,
+  String.raw`\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:[\w'-]+\s+)*?(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|get|mov(?=ing)|delet(?=ing)|shar(?=ing))(?:ing)?\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}(?<!\b(?:copy|move|save|add|put|install|export|download|get|go)\b[^\\/]*?\s(?:to|into)\s+['"]?)${ANY_PATH}`,
   String.raw`\bwhat(?:\s+(?:does|do|is)|'s)\s+(?:(?:the|this|that|my)\s+)?(?:[\w-]+\s+)?(?:file|document)\s+(?:at|in)\s+['"]?${ANY_PATH}`,
   String.raw`\bwhat\s+(?:does|do)\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}(?=.*\b(?:say|says|contain|contains)\b)`,
   String.raw`\b(?:what|which|who|when|how\s+(?:many|much))\b(?:(?!why)(?:[^,;:!?.]|\.(?=\S))){0,120}?\s(?:in|inside|from)\s+['"]?${ANY_PATH}`,
@@ -524,7 +524,7 @@ const REGEX_HELP =
   /^\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me|meaning\s+of)\b(?=.*(?:\b(?:regex(?:p|es)?|regular\s+expressions?|patterns?|escapes?|escape\s+sequences?)\b|\\[dwsb][*+?{]))/;
 /** What such a question asks about, right after its first words ("explain \d, \s and \w", 'explain "\d+"'): these escapes are no paths, and nothing else of the words is left out. */
 const REGEX_SUBJECTS =
-  /^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)((?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+)(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)(?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+))*)/;
+  /^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:meaning|purpose|use)\s+of\s+(?:(?:the|a|this|that)\s+)?)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)((?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+)(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)(?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+))*)/;
 const SENTENCE_END = /((?<!\\)[.?!;]\s+)/;
 const EACH_ESCAPE = new RegExp(REGEX_ESCAPE, 'g');
 /** The words with the escapes that a question about patterns asks of left out: they are no paths there, as they are everywhere else ("read \x41" is a file). */
@@ -548,9 +548,9 @@ const OPENS_A_PATH = new RegExp(
   String.raw`(?<!\b(?:how|way|ways)\s+to)(?=\s+(?:${ACTS})\s+(?:(?:"[^"]*"|'[^']*'|(?:[^\s"']|(?<=\w)'(?=\w))+)\s+)*?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}))|(?<!\b(?:how|way|ways)\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we|one)))(?=\s+${NAMED_FOLDER})`,
   'g',
 );
-/** A path as a program writes it: quoted, or up to a space. */
-const WRITTEN = String.raw`(?:"[^"]*"|'[^']*'|[^\s"',]+)`;
-const QUOTED_PATH = String.raw`(?:"[^"]*"|'[^']*')`;
+/** A path as a program writes it: quoted, or up to a space. An apostrophe between letters is a name's ("John's"), not the end of the quote, as Node quotes a path as it is. */
+const WRITTEN = String.raw`(?:"[^"]*"|'(?:[^']|(?<=[a-z])'(?=[a-z]))*'|[^\s"',]+)`;
+const QUOTED_PATH = String.raw`(?:"[^"]*"|'(?:[^']|(?<=[a-z])'(?=[a-z]))*')`;
 /** A path at the start of a compiler's line, spaces in its folders' and file's names too ("c:\users\jane doe\x.ts"). */
 const LINE_PATH = String.raw`[a-z]:[\\/](?:[^\s"'()<>|*?:;]|\s(?=[^\s"'()<>|*?:;]*[\\/]|[^\s\\/"'()<>|*?:;]*\.\w{1,16}(?:\(\d|:\d)))*`;
 /** The frame of a stack in brackets, spaces in it too ("(c:\users\jane doe\app.js:10:5)", "(file:///c:/…:1:1)"). One path: no other drive or statement. */
@@ -603,8 +603,8 @@ const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
 /** What follows a source line in a traceback: nothing, the next frame, the carets under it, or the error. */
 const LINE_END = String.raw`(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))`;
-/** A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the code's ("split on \n", 'it\'s'), unless a word reads or acts on them. */
-const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"]|[\\/]\x20(?![^\\/"?*<>|:]*\.\w{1,16}\b))|(?<=\b(?:${READS}|${FILE_VERBS}|view|display|see)\s+(?:[\w-]+\s+){0,4}['"]?))${ROOT_FILE}`;
+/** A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the code's ("split on \n", 'it\'s'), unless a word of a comment reads or acts on them. */
+const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"]|[\\/]\x20(?![^\\/"?*<>|:]*\.\w{1,16}\b))|(?<=\b(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get|contents\s+of)(?![\w(])[^#]*|#.*\b(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get|contents\s+of)(?![\w(]).*))${ROOT_FILE}`;
 /** What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder, the user's own folders, or a place as the gate knows one. */
 const PRIVATE_WITHIN = String.raw`(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]<\/])${CODE_ROOT}|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|${MY_PLACE.source}`;
 /** What a source line may go on with after a loop's or a condition's ":": a short statement, and a comment (up to the error), with nothing private in either. */
@@ -658,24 +658,25 @@ function onlyAsksAboutAnError(outside: string): boolean {
 }
 
 /** A name that a message quotes ("reading 'open'", 'File "c:\…"'): it asks nothing. */
-const QUOTED_IN_MESSAGE = /(?<![a-z])'[^']*'(?![a-z])|"[^"]*"/g;
+const QUOTED_IN_MESSAGE = /(?<![a-z])'(?:[^']|(?<=[a-z])'(?=[a-z]))*'(?![a-z])|"[^"]*"/g;
 /** The property that Node names in "(reading '…')": the program's word, whatever it says. */
 const READ_PROPERTY = /(?<=\(reading )'[^']*'(?=\))/g;
 
 /** The literals that a program quotes, as the records above pair them (Python's with its prefix). */
-const LITERALS = /"[^"]*"|(?<![a-z])[rbfu]{0,2}'[^']*'/g;
+const LITERALS = /"[^"]*"|(?<![a-z])[rbfu]{0,2}'(?:[^']|(?<=[a-z])'(?=[a-z]))*'/g;
 /** A literal that starts with a rooted path is that one path, unless a request runs on after it (`GOES_ON`: "c:\…; is the price in documents/… ?"). */
 const ROOTED = /^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]/;
 /** The user's folders after a preposition ("… in documents/photos"), as a path's own folder is not said. */
 const PLACE_WITHIN = String.raw`\s(?:in|from|inside|within|of|on|to|into|under)\s+(?:(?:the|my|our|your|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)(?=[\\/\s.,;:?!]|$)`;
-/** Another root after a path (a drive's file without "\" too), a place of the user's or a folder acted on (a doubled "\" of a path is after ":" or a letter): a request runs on. */
+/** Another root after a path (a drive's file without "\" too) or a place of the user's (a doubled "\" of a path is after ":" or a letter): a request runs on. */
 const GOES_ON = new RegExp(
   [
     String.raw`(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=[\s,;(])[a-z]:(?=[^\s\\/])|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])`,
     PLACE_WITHIN,
-    String.raw`\b${NAMED_FOLDER}`,
   ].join('|'),
 );
+/** A folder that a request acts on ("… delete documents/x"), which a folder's own name does not ("…\John's backup and your documents\x"). */
+const ACTED_FOLDER = new RegExp(String.raw`\b${NAMED_FOLDER}`);
 /**
  * A question or a new clause after a path's last folder, when the whole ends with no file's name ("c:\…\x is the …?"). A name may hold such words ("should i stay\track.mp3", "q3; final.txt"),
  * and a verb of a folder's own name ("…\how to read files\") is none.
@@ -692,6 +693,8 @@ const REQUEST_WITHIN = new RegExp(
 const LABEL = /^(?:expected|actual|got|file|path)\s*[:=]?\s+/;
 const EACH_PATH = new RegExp(MY_PATHS, 'g');
 const PLACE_IN_LITERAL = new RegExp(PLACE_WITHIN);
+/** A folder's name between two separators of a path, whatever its words ("…\John's backup (1)\…"): Windows ends none with a space or a dot. */
+const WHOLE_FOLDERS = /(?<=[\\/])[^\\/"<>|?*:]*[^\\/"<>|?*:\s.](?=[\\/])/g;
 
 /**
  * A program's literal starts with its path (or quotes it within: 'typeof import("c:/…")'). A path further in has words before it that ran into the literal, as after a quote left open
@@ -702,12 +705,14 @@ const runsOn = (record: string): boolean =>
     const inside = literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
     if (ROOTED.test(inside)) {
       const last = inside.slice(Math.max(inside.lastIndexOf('\\'), inside.lastIndexOf('/')) + 1);
+      const named = inside.replace(WHOLE_FOLDERS, 'x');
       return (
         GOES_ON.test(inside) ||
+        ACTED_FOLDER.test(named) ||
         // No name of Windows holds a "?" ("\\?\" starts a path), whatever the whole ends with.
         last.includes('?') ||
         (!FILE_END.test(inside) && ASKS_AFTER.test(last)) ||
-        [...inside.matchAll(REQUEST_WITHIN)].some(({ index }) => keepsWords(inside.slice(index)))
+        [...named.matchAll(REQUEST_WITHIN)].some(({ index }) => keepsWords(named.slice(index)))
       );
     }
     return (
@@ -815,10 +820,14 @@ const NAMES_MINE = new RegExp(
 /** A folder's name between two separators of a path is a name, and asks nothing. */
 const FOLDER_NAMES = /(?<=[\\/])[^\\/"'()<>|?*:;]+(?=[\\/])/g;
 
-/** A literal that goes on to ask something of theirs ("…\x and email my documents to sam", "… your documents") is more than a path. */
+/**
+ * A literal that goes on to ask something of theirs ("…\x and email my documents to sam", "… and your documents") is more than a path: after an "and" comes something to do or a thing of
+ * theirs, and none of it is inside a folder's name ("…\You and Your Team\…", which ends in no space or dot).
+ */
 const JOINS_MINE = new RegExp(
-  String.raw`(?:\s(?:and|then|also|but|so)\s+|[;,?!]\s*|\s(?:${ACTS}|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+)*?(?:my|our|your)\b`,
+  String.raw`(?:\s(?:and|then|also|but|so)\s+(?:[\w'-]+\s+)+?|(?:[;,?!]\s*|\s(?:${ACTS}|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+)*?)(?:my|our|your)\b|\s(?:and|then|also|but|so)\s+(?:my|our|your)\s+${WORDS_BEFORE}(?:${OWN_NOUN}|${MEDIA}|${DRIVE}|stuff|things)\b`,
 );
+const joinsMine = (inside: string): boolean => JOINS_MINE.test(inside.replace(WHOLE_FOLDERS, 'x'));
 /** What a literal holds, without its quotes, its prefix and a label. */
 const insideOf = (literal: string): string =>
   literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
@@ -826,13 +835,13 @@ const insideOf = (literal: string): string =>
 const joinsARequest = (record: string): boolean =>
   [...record.matchAll(LITERALS)].some(([literal]) => {
     const inside = insideOf(literal);
-    return ROOTED.test(inside) && JOINS_MINE.test(inside);
+    return ROOTED.test(inside) && joinsMine(inside);
   });
 
 /** A literal that a program quotes as one rooted path and no more: its names are the disk's, whatever they say ("…\backup my notes"). */
 function isOnePath(literal: string): boolean {
   const inside = insideOf(literal);
-  return ROOTED.test(inside) && !JOINS_MINE.test(inside) && !runsOn(literal);
+  return ROOTED.test(inside) && !joinsMine(inside) && !runsOn(literal);
 }
 
 /** The words without what a program wrote, when what is said beside it only asks about it; else all of them (none for a question of how to run a script). */

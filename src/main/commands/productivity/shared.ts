@@ -88,8 +88,15 @@ export function restoreCase(raw: string, phrase: string): string {
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/\s+/g, ' ');
   const lower = flat.toLowerCase();
-  const index = lower.length === flat.length ? lower.indexOf(phrase) : -1;
-  return index === -1 ? phrase : flat.slice(index, index + phrase.length);
+  if (lower.length !== flat.length) return phrase;
+  const index = lower.indexOf(phrase);
+  if (index !== -1) return flat.slice(index, index + phrase.length);
+  // "youtube" is also how "you tube" is read (`normalizeInput`): what was written is then two words.
+  if (!phrase.includes('youtube')) return phrase;
+  const written = new RegExp(
+    phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('youtube', 'you ?tube'),
+  ).exec(lower);
+  return written === null ? phrase : flat.slice(written.index, written.index + written[0].length);
 }
 
 /**
@@ -206,12 +213,14 @@ export function findAnsweredTime(
   day?: string,
   options?: ClockTimeOptions,
 ): number | null {
-  const tokens = day === undefined ? input.tokens : [...input.tokens, day];
+  // "make it seven"
+  const said = input.text.startsWith('make it ') ? input.tokens.slice(2) : input.tokens;
+  const tokens = day === undefined ? said : [...said, day];
   const found =
     findScheduleTime(tokens, now, options) ??
-    (input.tokens.length === 1 ? findScheduleTime(['at', ...tokens], now, options) : null);
+    (said.length === 1 ? findScheduleTime(['at', ...tokens], now, options) : null);
   if (found !== null) return found.at;
-  const ms = parseDuration(input.text);
+  const ms = parseDuration(said.join(' '));
   return ms !== null && ms > 0 ? now.getTime() + ms : null;
 }
 

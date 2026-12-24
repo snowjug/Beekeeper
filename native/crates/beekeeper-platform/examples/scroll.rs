@@ -12,7 +12,7 @@ fn main() {
     let screen = system.screen().expect("the screen");
     let target = under(&screen).expect("a window under the pointer");
     println!("scrolling {target:?}");
-    match capture(system.as_mut(), &target, &json!({}), 1.0, &|| false) {
+    match capture(system.as_mut(), &target, &|| json!({}), 1.0, &|| false) {
         Outcome::Picture { frame, end } => {
             println!("{end:?}: {}x{}", frame.width, frame.height);
             let picture = picture_of(&frame).expect("a picture");

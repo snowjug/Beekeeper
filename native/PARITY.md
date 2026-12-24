@@ -1,7 +1,8 @@
 # The Rust app: what it does so far
 
 The Electron app stays the one to install until every row here says **done**. The Rust app reads the Electron app's
-settings file and changes nothing in it; a change of the file takes effect within a second or two.
+settings file (`BEEKEEPER_USER_DATA` moves its folder, as there) and changes nothing in it; a change of the file takes
+effect within a second or two.
 
 | Step | Part                                            | State              |
 | ---- | ----------------------------------------------- | ------------------ |
@@ -20,14 +21,15 @@ settings file and changes nothing in it; a change of the file takes effect withi
 The wake word wakes as often as the Electron app's on the same audio (97% of sayings; 7.5% of near-phrases; none in an
 hour of noise). It opens the bar listening, and is paused while the bar is open. It needs the speech model that the
 Electron app downloads, `libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default microphone; it
-does not pause in battery saver.
+does not pause in battery saver. When it cannot listen, a notification says why.
 
 Speech in and out use the Electron app's downloaded Whisper and natural voice packs with the same sherpa-onnx, which the
 program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the same audio as the Electron app's. The
 shortcut, the tray and the wake word open the bar listening, where a Whisper pack is there, and a question of a command
 is listened to for its answer; push-to-talk sends the words when the shortcut is let go. Dictation (its shortcut, the
 tray item or "start dictation") types into the window that has the keyboard on Windows and X11, and copies on macOS and
-Wayland; its paste method types too. ElevenLabs, Azure and pack downloads are not there yet.
+Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's or another user's) it types
+nothing and copies instead. ElevenLabs, Azure and pack downloads are not there yet.
 
 ## Commands
 
@@ -45,8 +47,9 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Close apps                                                   | done (asks before force closing)      |
 | Play, pause, next, previous, stop                            | done                                  |
 | Switch to an app, close this window                          | done (macOS: switching only)          |
-| System info, daily briefing, copy that, repeat, task status  | read, answered "Not in this version"  |
-| Empty the Recycle Bin, dark mode                             | read, answered "Not in this version"  |
+| Repeat that, copy that, system info, dark mode               | done (Linux dark mode: GNOME)         |
+| Daily briefing, task status                                  | read, answered "Not in this version"  |
+| Empty the Recycle Bin                                        | read, answered "Not in this version"  |
 | Organise, rename and undo files, suggest how to organise     | read, answered "Not in this version"  |
 | Writing from and pasting the clipboard, arranging windows    | read, answered "Not in this version"  |
 | Screenshot                                                   | done, previewed in Capture Studio     |
@@ -55,9 +58,10 @@ command takes are searched on the web; spoken ones show the words with a Search 
 Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
 and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, and the media keys `playerctl`. macOS
 asks once for permission to control other apps; its media keys reach Spotify and Music only. A screenshot is of the
-screen under the pointer, without the bar; Linux needs X11 (not Wayland), and macOS asks for Screen Recording. Capture
-Studio edits, copies, saves and deletes, and scroll capture makes one long picture of the window under the screenshot on
-Windows and Linux (not on macOS yet); pinning, sharing, "Save as", the wallpaper and Photo assist are not there yet.
+screen under the pointer, without the bar, and its shortcut and the tray take one too; Linux needs X11 (not Wayland),
+and macOS asks for Screen Recording. Capture Studio edits, copies, saves and deletes, and scroll capture makes one long
+picture of the window under the screenshot on Windows and Linux (not on macOS yet); pinning, sharing, "Save as", the
+wallpaper and Photo assist are not there yet.
 
 ## What differs per system
 

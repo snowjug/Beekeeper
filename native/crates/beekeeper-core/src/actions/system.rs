@@ -166,6 +166,28 @@ pub(super) fn dictate(run: &Run) -> Outcome {
     }
 }
 
+pub(super) fn dark_mode(slots: &Value, run: &Run) -> Outcome {
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let wanted = match slots["mode"].as_str() {
+        Some("dark") => Some(true),
+        Some("light") => Some(false),
+        _ => None,
+    };
+    let dark = match run.platform.set_dark_mode(wanted) {
+        Ok(dark) => dark,
+        Err(error) => return run.failure("change the theme", &error),
+    };
+    let name = if dark { "Dark" } else { "Light" };
+    Outcome {
+        cards: vec![run.status("success", "moon", &format!("{name} mode on"), None)],
+        speech: Some(format!("{name} mode on.")),
+        auto_close_ms: Some(1800),
+        ..Outcome::default()
+    }
+}
+
 pub(super) fn lock(run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;

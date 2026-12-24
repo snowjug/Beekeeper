@@ -6,9 +6,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use beekeeper_core::bar::Rect;
 use beekeeper_core::dictation::controller::{
     Alarm, Cancel, Dictation, Ports, Source, Target, Typed,
 };
+use beekeeper_core::dictation::{PILL_SIZE, pill_bounds};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
 use beekeeper_platform::typing::TypingSystem;
@@ -16,18 +18,17 @@ use beekeeper_platform::{SystemPlatform, copy_text};
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
+use crate::desk::Desk;
 use crate::microphone;
 use crate::shell::{self, ASSISTANT, Shell};
 use crate::speech;
 
 pub const PILL: &str = "dictation";
-/// The pill's window in logical pixels, and how far above the bottom of the work area it sits.
-const PILL_SIZE: (f64, f64) = (360.0, 84.0);
-const BOTTOM_MARGIN: f64 = 28.0;
 /// How long the pill's page may take to come up.
 const READY_WAIT: Duration = Duration::from_secs(10);
 /// A hidden pill is closed after this long.
@@ -173,16 +174,27 @@ fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     else {
         return Ok(());
     };
-    let (work, scale) = (monitor.work_area(), monitor.scale_factor());
-    let (width, height) = (PILL_SIZE.0 * scale, PILL_SIZE.1 * scale);
-    let x = f64::from(work.position.x) + (f64::from(work.size.width) - width) / 2.0;
-    let y =
-        f64::from(work.position.y) + f64::from(work.size.height) - height - BOTTOM_MARGIN * scale;
-    #[allow(clippy::cast_possible_truncation)]
-    let position = PhysicalPosition::new(x.round() as i32, y.round() as i32);
+    let work = monitor.work_area();
+    let bounds = pill_bounds(
+        Rect {
+            x: f64::from(work.position.x),
+            y: f64::from(work.position.y),
+            width: f64::from(work.size.width),
+            height: f64::from(work.size.height),
+        },
+        monitor.scale_factor(),
+    );
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (position, size) = (
+        PhysicalPosition::new(bounds.x as i32, bounds.y as i32),
+        PhysicalSize::new(bounds.width as u32, bounds.height as u32),
+    );
     // Twice: a move to a screen of another scaling takes two passes on Windows.
-    window.set_position(position)?;
-    window.set_position(position)
+    for _ in 0..2 {
+        window.set_position(position)?;
+        window.set_size(size)?;
+    }
+    Ok(())
 }
 
 impl Ports for AppPorts {
@@ -340,6 +352,10 @@ impl Ports for AppPorts {
         if let Err(error) = done {
             eprintln!("Esc is not the dictation's: {error}");
         }
+    }
+
+    fn stop_running(&self) {
+        self.app.state::<Desk>().stop();
     }
 
     fn transcribe(&self, samples: &[f32], language: &str) -> Result<String, String> {
