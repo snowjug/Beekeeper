@@ -1,6 +1,6 @@
 // The "never" rules of the guardian (src/shared/guardian): what titles are matched as, which programs a rule's name
-// stands for, and which windows are off limits. Titles are never empty and no rule names the Control Panel: there the
-// Rust app is stricter than the Electron app.
+// stands for, and which windows are off limits. Titles are never empty: a title that cannot be read is where the Rust
+// app is stricter than the Electron app.
 
 export const MATCHED_TEXTS: readonly string[] = [
   'Confidential plans',
@@ -52,6 +52,7 @@ export const GUARD_RULES = [
   { app: 'Task Manager', access: 'never' },
   { app: 'outlook', title: 'Payroll', access: 'ask' },
   { app: 'notepad.exe', title: '\u200b', access: 'never' },
+  { app: 'Control Panel', access: 'never' },
 ] as const;
 
 export const GUARD_WINDOWS: readonly (readonly [app: string, title: string, cut?: boolean])[] = [
@@ -73,4 +74,12 @@ export const GUARD_WINDOWS: readonly (readonly [app: string, title: string, cut?
   ['keepassxc', 'vault'],
   ['powershell', 'Windows PowerShell'],
   ['explorer', 'Documents'],
+  // Explorer draws the Control Panel: its captions are held, a folder with such words in its name is not.
+  ['explorer', 'Control Panel'],
+  ['explorer', 'All Control Panel Items'],
+  ['explorer', 'Programs - File Explorer'],
+  ['explorer', 'Control Panel\\Network and Internet'],
+  ['explorer', 'My Programs'],
+  ['explorer', 'Downloads'],
+  ['control', 'Settings'],
 ];
