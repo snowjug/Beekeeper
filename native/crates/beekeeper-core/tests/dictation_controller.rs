@@ -32,6 +32,8 @@ struct App {
     stops: Stops,
     /// After this many characters the window closes and another program is given its handle.
     recycled_after: Cell<Option<usize>>,
+    /// After this many characters the microphone is switched off in the settings.
+    mic_off_after: Cell<Option<usize>>,
     me: RefCell<Weak<Dictation<App>>>,
 }
 
@@ -134,6 +136,12 @@ impl Ports for App {
                 pid: target.pid + 1,
                 ..*target
             }));
+            if !go_on() {
+                return Typed::Stopped(after);
+            }
+        }
+        if let Some(after) = self.mic_off_after.get() {
+            self.settings.borrow_mut()["voice"]["microphoneAllowed"] = json!(false);
             if !go_on() {
                 return Typed::Stopped(after);
             }
@@ -299,6 +307,18 @@ fn copies_what_it_may_not_type() {
             .ports()
             .has(&format!("status error {}", messages::LOST))
     );
+}
+
+#[test]
+fn a_microphone_switched_off_while_typing_copies_nothing() {
+    let dictation = app();
+    dictation.ports().mic_off_after.set(Some(3));
+    assert_eq!(
+        dictate(&dictation),
+        json!({ "ok": false, "message": "Cancelled." })
+    );
+    assert!(!dictation.ports().has("copy "));
+    assert!(dictation.ports().has("status cancelled"));
 }
 
 #[test]

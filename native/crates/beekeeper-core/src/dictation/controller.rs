@@ -474,6 +474,11 @@ impl<P: Ports> Dictation<P> {
             self.finish_with(id, json!({ "phase": "done", "text": text }), DONE_MS);
             return answer(true, Some(text), None);
         };
+        // Switched off while it was typed: what was not typed goes to no clipboard either (GU-01).
+        if self.ports.settings()["voice"]["microphoneAllowed"] == false {
+            self.cancel(Cancel::MicOff);
+            return cancelled();
+        }
         let copied = self.ports.copy(&rest);
         if !copied {
             // Neither typed nor copied: the text is lost, and the pill must not claim otherwise.
