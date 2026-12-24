@@ -10,8 +10,20 @@ use super::shared::{capitalize, match_set_verb, number, pending_question, restor
 use crate::commands::time::{
     DurationMatch, find_duration, is_match, parse_duration, regex, word_at,
 };
-use crate::commands::words::{reads_exactly, strip_articles};
+use crate::commands::words::{find_number, reads_exactly, strip_articles};
 use crate::commands::{Context, Found, Input};
+
+/// The answer to "How long?": "five minutes", "make it five minutes", or a number alone, which means minutes ("five").
+fn answered_duration(text: &str) -> Option<f64> {
+    let answer = text.strip_prefix("make it ").unwrap_or(text);
+    let words: Vec<String> = answer.split(' ').map(str::to_string).collect();
+    match find_number(&words, 0) {
+        Some(number) if number.start == 0 && number.end == words.len() && number.value > 0.0 => {
+            Some(number.value * 60_000.0)
+        }
+        _ => parse_duration(answer),
+    }
+}
 
 const MAX_LABEL_LENGTH: usize = 60;
 
@@ -181,7 +193,7 @@ pub(super) fn match_timer(input: &Input, context: &Context) -> Option<Found> {
     }
 
     let asked = pending_question(context, "timer", "timer-duration")?;
-    let duration_ms = parse_duration(text)?;
+    let duration_ms = answered_duration(text)?;
     let label = asked.get("label").and_then(Value::as_str);
     Some(Found {
         score: 0.6,

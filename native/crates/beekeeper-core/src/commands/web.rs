@@ -8,7 +8,7 @@ pub(crate) mod js;
 mod search;
 
 pub(crate) use guards::follows_list;
-pub use search::{Split, split_step};
+pub use search::{Split, asks_how, split_step};
 
 use super::Matcher;
 

@@ -54,29 +54,36 @@ const PAIRED_VERBS: [(&str, &str); 13] = [
     (r"minimi[sz](?:e|es|ing)", r"maximi[sz](?:e|es|ing)"),
 ];
 
-/// A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",
-/// "… cats. save it") is not only a search. Closing or silencing anything, and "remind me", are another step ("… and
-/// close discord"): not where the words go on what is searched for ("close to", "how to quit smoking", "close
-/// contacts", "songs that remind me of summer").
-fn more_steps() -> String {
-    let not_a_pair: String = PAIRED_VERBS
+/// No pair of verbs at this "and".
+fn not_a_pair() -> String {
+    PAIRED_VERBS
         .iter()
         .map(|(first, second)| {
             format!(r"(?!(?<=\b(?:{first})(?:\s+\w+)?\s)and\s+(?:then\s+)?(?:{second})\b)")
         })
-        .collect();
-    let always_a_step = [
-        &not_a_pair,
+        .collect()
+}
+
+/// Closing or silencing anything, and "remind me", are another step ("… and close discord"): not where the words go on
+/// what is searched for ("close to", "how to quit smoking", "close contacts", "songs that remind me of summer").
+fn always_a_step() -> String {
+    [
+        &not_a_pair(),
         r"\band\s+(?:(?:then|please)\s+)?(?:remind\s+me(?!\s+of\b)\b|(?<!\b(?:how\s+(?:to|do\s+(?:i|you))|tips\s+(?:to|for)|ways?\s+to)\s+(?:close|quit|exit|kill|mute|unmute)\b[^.?!]*)(?:close|quit|exit|kill|mute|unmute)\s+(?!(?:to|by|enough|together|up|down|early|late|smoking|drinking|vaping|signs?|strateg\w*|interviews?|polls?|routes?|doors?|contacts?|friends?|family|calls?|range|matches|encounters?|combat|ties|relationships?|proximity)\b)\S)",
     ]
-    .concat();
+    .concat()
+}
+
+/// A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",
+/// "… cats. save it") is not only a search.
+fn more_steps() -> String {
     [
         r"(?:\bthen\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:",
         step_verbs!(),
         "|",
         more_verbs!(),
         r")\b|",
-        &not_a_pair,
+        &not_a_pair(),
         r"\band\s+(?:(?:then|please)\s+)?(?:(?:",
         step_verbs!(),
         r")\b|(?:",
@@ -84,7 +91,7 @@ fn more_steps() -> String {
         r")\s+(?:it\b|",
         command_object!(),
         "))|",
-        &always_a_step,
+        &always_a_step(),
     ]
     .concat()
 }
@@ -120,6 +127,9 @@ patterns! {
     // A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",
     // "… cats. save it") is not only a search.
     MORE_STEPS = &more_steps();
+    ANOTHER_STEP = &always_a_step();
+    // A search of how something is done.
+    HOW_TO = r"(?i)\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b";
     STEP_AT = &format!("(?i){}", more_steps());
     // What leads from a search into its step, at the end of the one and the start of the other.
     STEP_END = r"(?i)[\s,;.?!]+(?:(?:and|then|please)\b\s*)*$";
@@ -127,9 +137,21 @@ patterns! {
     LINKED = r"(?i)\bthen\b|[.?!;]";
 }
 
-/// Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"').
+/// Whether words ask how something is done.
+pub fn asks_how(words: &str) -> bool {
+    js::test(&HOW_TO, words)
+}
+
+/// Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"'), and not as part of a
+/// how-to that goes on with "and" ("how to set a timer and lock my computer"), which is one search. Closing, silencing
+/// and "remind me" are another step after a how-to too.
 fn goes_on(words: &str) -> bool {
-    js::test(&MORE_STEPS, &mask_quotes(words))
+    let masked = mask_quotes(words);
+    if !js::test(&MORE_STEPS, &masked) {
+        return false;
+    }
+    js::test(&ANOTHER_STEP, &masked)
+        || split_step(words).is_none_or(|split| !split.bare || !asks_how(&mask_quotes(split.head)))
 }
 
 /// The words in the form that the commands read them in (NFKC, straight quotes), and where each of its bytes was
