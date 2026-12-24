@@ -24,6 +24,8 @@ const LEADING_FILLERS: readonly RegExp[] = [
   /^i want\b(?= (?:the|a|an|you)\b)[\s,]*/,
   /^(?:go ahead and|try to|let's|let us)\b[\s,]*/,
 ];
+/** "said volume to thirty": only for a level, which is changed back as easily; a near miss of "set" starts no timer, alarm or reminder. */
+const HEARD_SAID = /^said (?=(?:(?:the|my) )?(?:volume|brightness|sound)\b)/;
 const TRAILING_FILLERS = /[\s,]*\b(?:please|pls|for me|thanks|thank you|right now)$/;
 /** Punctuation at the end, but not the colon of a drive named there ("in d:", "on my d:", "drive d:"): without it, it is no drive. */
 const TRAILING_MARKS =
@@ -48,6 +50,8 @@ export function normalizeInput(raw: string): NormalizedInput {
     for (const filler of LEADING_FILLERS) text = text.replace(filler, '');
     if (text === before) break;
   }
+  // The offline recognizer may write "said" for the "set" that begins a request.
+  text = text.replace(HEARD_SAID, 'set ');
   for (let pass = 0; pass < 3; pass += 1) {
     const before = text;
     text = text.replace(TRAILING_FILLERS, '').replace(TRAILING_MARKS, '');

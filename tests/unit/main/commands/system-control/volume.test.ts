@@ -69,6 +69,7 @@ describe('volume matching', () => {
     ['set volume to forty five', set(45)],
     // As the offline recognizer may write "to".
     ['set volume two thirty', set(30)],
+    ['said volume two thirty', set(30)],
     ['set volume two five', set(5)],
     ['set volume two zero', set(0)],
     ['volume two', set(2)],

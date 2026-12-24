@@ -741,6 +741,13 @@ describe('what is brought back', () => {
     const rows = [row('a', { text: 'remember my wifi password is Tr0ub4dor&3' })];
     expect(restoredFrom(file({ id: 'a' }), rows, NOW)?.[0]?.text).toBe('');
   });
+
+  it('gives no model the words of a timer that an older build kept without judging its name (c-docs 001218 F1)', () => {
+    const words = 'start a 10 minute blood test timer';
+    const rows = [row('a', { commandId: 'timer', text: words })];
+    const [restored] = restoredFrom(file({ id: 'a', commandId: 'timer' }), rows, NOW) ?? [];
+    expect(restored?.text).toBe('');
+  });
 });
 
 describe('the kept document', () => {

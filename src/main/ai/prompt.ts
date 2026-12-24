@@ -99,7 +99,7 @@ export const KEPT_FROM_MODELS: ReadonlySet<string> = new Set([
 const NAMED_TIMER =
   /\b(?:called|named|labell?ed|titled)\b|\bfor\s+(?!(?:another\s+)?(?:\d|an?\s+(?:minute|second|hour|couple|few|half|quarter)\b|half\b|quarter\b|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty)\b))/i;
 
-/** Whether what was asked stays on this PC. Only a timer's name is the user's own words; a turn brought back after a restart has no slots, so its words are read. */
+/** Whether what was asked stays on this PC. Only a timer started without a name says nothing of the user's; a turn brought back after a restart has no slots, so its words are read. */
 export function keptFromModels({
   commandId,
   text,
@@ -107,7 +107,10 @@ export function keptFromModels({
 }: Pick<ConversationTurn, 'commandId' | 'text' | 'slots'>): boolean {
   if (KEPT_FROM_MODELS.has(commandId ?? '')) return true;
   if (commandId !== 'timer') return false;
-  return (slots as { label?: unknown } | undefined)?.label !== undefined || NAMED_TIMER.test(text);
+  if (slots === undefined) return NAMED_TIMER.test(text);
+  // A cancel or a question may name one ("cancel the acquisition bid timer").
+  const { action, label } = slots as { action?: unknown; label?: unknown };
+  return action !== 'start' || label !== undefined;
 }
 
 /**
