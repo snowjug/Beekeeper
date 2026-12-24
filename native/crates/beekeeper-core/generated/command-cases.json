@@ -3304,6 +3304,8 @@
 ["rust",null],
 ["rust tutorials",null],
 ["saadhe paanch baje ka alarm set karo",null],
+["said brightness to forty",["brightness",{"action":"set","percent":40},true]],
+["said volume two thirty",["volume",{"action":"set","percent":30},true]],
 ["sales forecast",null],
 ["salt and pepper",null],
 ["samay batao",null],

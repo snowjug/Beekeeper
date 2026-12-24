@@ -32,6 +32,10 @@ static LEADING_FILLERS: LazyLock<[Regex; 5]> = LazyLock::new(|| {
     ]
     .map(regex)
 });
+/// "said volume to thirty": only for a level, which is changed back as easily; a near miss of "set" starts no timer,
+/// alarm or reminder.
+static HEARD_SAID: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^said (?=(?:(?:the|my) )?(?:volume|brightness|sound)\b)"));
 static TRAILING_FILLERS: LazyLock<Regex> =
     LazyLock::new(|| regex(r"[\s,]*\b(?:please|pls|for me|thanks|thank you|right now)$"));
 /// Punctuation at the end, but not the colon of a drive named there ("in d:").
@@ -78,6 +82,8 @@ pub fn normalize(raw: &str) -> Input {
             break;
         }
     }
+    // The offline recognizer may write "said" for the "set" that begins a request.
+    text = HEARD_SAID.replace(&text, "set ").into_owned();
     for _ in 0..3 {
         let before = text.clone();
         text = strip(&TRAILING_MARKS, &strip(&TRAILING_FILLERS, &text));
