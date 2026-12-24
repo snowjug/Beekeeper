@@ -4,9 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
-    Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
-    Pending, Picture, Platform, PowerAction, Run, SettingsPage, Stops, SystemError, SystemInfo,
-    Ticket, TimerBook, Volume, WeatherCache, answer, confirm, counted_down, submit,
+    Battery, Confirmations, ErrorKind, FetchError, Machine, MediaAction, MediaOutcome, NoteBook,
+    Outcome, Pending, Picture, Platform, PowerAction, Run, SettingsPage, Stops, SystemError,
+    SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer, confirm, counted_down, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
@@ -146,6 +146,24 @@ impl Platform for Fake {
             assert_eq!(confirms.lock().unwrap().cancel(Some("c")), 1);
         }
         Ok(())
+    }
+    fn get_json(&self, url: &str, _: u64) -> Result<Value, FetchError> {
+        let Some(word) = url.strip_prefix("https://api.dictionaryapi.dev/api/v2/entries/en/")
+        else {
+            return Err(FetchError::Network);
+        };
+        self.note(format!("define {word}"));
+        match word {
+            "serendipity" => Ok(json!([{
+                "word": "serendipity",
+                "phonetics": [{}, { "text": "/ˌsɛɹ.ən.ˈdɪp.ɪ.ti/" }],
+                "meanings": [{ "partOfSpeech": "noun", "synonyms": ["chance"],
+                    "definitions": [{ "definition": " Finding good things by chance. " }] }],
+                "sourceUrls": ["file:///x", "https://en.wiktionary.org/wiki/serendipity"]
+            }])),
+            "zzqxv" => Err(FetchError::Status(404)),
+            _ => Err(FetchError::Timeout),
+        }
     }
     fn empty_bin(&self) -> Result<(), SystemError> {
         self.note("empty bin".into());
@@ -494,6 +512,38 @@ fn shut_down(fake: &Fake, kept: &Kept) -> (String, Value) {
     let counting = yes(fake, kept, &id, false);
     assert_eq!(counting["status"], "countdown", "{counting}");
     (id, counting)
+}
+
+#[test]
+fn a_word_is_looked_up_in_the_dictionary() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let found = send(&fake, &kept, "define serendipity", &json!({}));
+    let card = &found["cards"][0];
+    assert_eq!(card["kind"], "definition", "{found}");
+    assert_eq!(
+        card["sourceUrl"],
+        "https://en.wiktionary.org/wiki/serendipity"
+    );
+    assert_eq!(
+        card["copyText"],
+        "serendipity /ˌsɛɹ.ən.ˈdɪp.ɪ.ti/\nnoun: Finding good things by chance."
+    );
+    assert_eq!(
+        found["speech"],
+        "serendipity, noun. Finding good things by chance."
+    );
+    let missing = send(&fake, &kept, "what does zzqxv mean", &json!({}));
+    assert_eq!(missing["cards"][0]["title"], "I couldn't find \"zzqxv\"");
+    let offline = send(&fake, &kept, "define resilient", &json!({}));
+    assert_eq!(
+        offline["cards"][0]["title"],
+        "I couldn't reach the dictionary"
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["define serendipity", "define zzqxv", "define resilient"]
+    );
 }
 
 #[test]

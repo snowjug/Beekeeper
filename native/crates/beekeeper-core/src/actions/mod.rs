@@ -6,6 +6,7 @@ mod calc;
 mod close;
 mod confirm;
 mod control;
+mod define;
 mod info;
 mod notes;
 mod open;
@@ -485,6 +486,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "datetime" => info::datetime(slots, run),
         "battery" => info::battery(slots, run),
         "system-info" => info::system_info(slots, run),
+        "define" => define::define(slots, run),
         "calculate" => calc::calculate(slots, run),
         "convert" => calc::convert(slots, run),
         "weather" => weather::weather(slots, run),

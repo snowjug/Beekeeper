@@ -40,6 +40,7 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | ------------------------------------------------------------ | ------------------------------------- |
 | Time and date, battery, volume, brightness, lock, stop       | done                                  |
 | Weather                                                      | done                                  |
+| Dictionary definitions                                       | done                                  |
 | Calculator, unit conversion                                  | done                                  |
 | Timers, alarms, reminders, notes                             | done (copied from the Electron app)   |
 | Web search, YouTube, websites                                | done                                  |

@@ -10,10 +10,10 @@ All notable changes to Beekeeper are documented here. The format follows
 
 - **A Rust version of the app, being built (`native/`).** For Windows, macOS and Linux, with the same screens: the
   shortcut, the tray, the bar, the wake word, speech in and out, push-to-talk, dictation, and the first commands (time,
-  weather, calculations, unit conversions, volume, brightness, media keys, screenshots with Capture Studio, also from
-  its shortcut and the tray, and its scroll capture (Windows and Linux), timers, alarms, reminders, notes, opening,
-  closing and switching apps, websites, system info, dark mode, shutting down, restarting and sleep, the Recycle Bin,
-  settings pages, and "repeat that" and "copy that"). Much is not ported yet,
+  weather, definitions, calculations, unit conversions, volume, brightness, media keys, screenshots with Capture Studio,
+  also from its shortcut and the tray, and its scroll capture (Windows and Linux), timers, alarms, reminders, notes,
+  opening, closing and switching apps, websites, system info, dark mode, shutting down, restarting and sleep, the Recycle
+  Bin, settings pages, and "repeat that" and "copy that"). Much is not ported yet,
   and the installer still ships the app as before; what works and what does not is in
   [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
