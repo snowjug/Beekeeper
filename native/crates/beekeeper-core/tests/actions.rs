@@ -4,9 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
-    Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
-    Pending, Picture, Platform, Run, Stops, SystemError, SystemInfo, Ticket, TimerBook, Volume,
-    WeatherCache, answer, confirm, submit,
+    Battery, Confirmations, ErrorKind, FetchError, Machine, MediaAction, MediaOutcome, NoteBook,
+    Outcome, Pending, Picture, Platform, PowerAction, Run, SettingsPage, Stops, SystemError,
+    SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer, confirm, counted_down, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
@@ -145,6 +145,36 @@ impl Platform for Fake {
         if let Some(confirms) = &self.cancel {
             assert_eq!(confirms.lock().unwrap().cancel(Some("c")), 1);
         }
+        Ok(())
+    }
+    fn get_json(&self, url: &str, _: u64) -> Result<Value, FetchError> {
+        let Some(word) = url.strip_prefix("https://api.dictionaryapi.dev/api/v2/entries/en/")
+        else {
+            return Err(FetchError::Network);
+        };
+        self.note(format!("define {word}"));
+        match word {
+            "serendipity" => Ok(json!([{
+                "word": "serendipity",
+                "phonetics": [{}, { "text": "/ˌsɛɹ.ən.ˈdɪp.ɪ.ti/" }],
+                "meanings": [{ "partOfSpeech": "noun", "synonyms": ["chance"],
+                    "definitions": [{ "definition": " Finding good things by chance. " }] }],
+                "sourceUrls": ["file:///x", "https://en.wiktionary.org/wiki/serendipity"]
+            }])),
+            "zzqxv" => Err(FetchError::Status(404)),
+            _ => Err(FetchError::Timeout),
+        }
+    }
+    fn empty_bin(&self) -> Result<(), SystemError> {
+        self.note("empty bin".into());
+        Ok(())
+    }
+    fn power(&self, action: PowerAction) -> Result<(), SystemError> {
+        self.note(format!("power {action:?}"));
+        Ok(())
+    }
+    fn open_settings_page(&self, page: SettingsPage) -> Result<(), SystemError> {
+        self.note(format!("settings {page:?}"));
         Ok(())
     }
     fn control_media(&self, action: MediaAction) -> Result<MediaOutcome, SystemError> {
@@ -459,6 +489,117 @@ fn yes(fake: &Fake, kept: &Kept, id: &str, read_only: bool) -> Value {
         &|| read_only,
         |machine| confirm(id, machine),
     )
+}
+
+/// What the app does when a countdown ends.
+fn count_out(fake: &Fake, kept: &Kept, id: &str, read_only: bool) -> Value {
+    with_machine(
+        fake,
+        kept,
+        &kept.stops.confirmed(),
+        &|| read_only,
+        |machine| counted_down(id, machine),
+    )
+}
+
+/// Asks for a shutdown and presses its button: the countdown's answer.
+fn shut_down(fake: &Fake, kept: &Kept) -> (String, Value) {
+    let asked = send(fake, kept, "shut down", &json!({}));
+    let card = &asked["cards"][0];
+    assert_eq!(card["title"], "Shut down this PC?", "{asked}");
+    assert_eq!(card["countdownSeconds"], 10);
+    let id = card["confirmId"].as_str().unwrap().to_string();
+    let counting = yes(fake, kept, &id, false);
+    assert_eq!(counting["status"], "countdown", "{counting}");
+    (id, counting)
+}
+
+#[test]
+fn a_word_is_looked_up_in_the_dictionary() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let found = send(&fake, &kept, "define serendipity", &json!({}));
+    let card = &found["cards"][0];
+    assert_eq!(card["kind"], "definition", "{found}");
+    assert_eq!(
+        card["sourceUrl"],
+        "https://en.wiktionary.org/wiki/serendipity"
+    );
+    assert_eq!(
+        card["copyText"],
+        "serendipity /ˌsɛɹ.ən.ˈdɪp.ɪ.ti/\nnoun: Finding good things by chance."
+    );
+    assert_eq!(
+        found["speech"],
+        "serendipity, noun. Finding good things by chance."
+    );
+    let missing = send(&fake, &kept, "what does zzqxv mean", &json!({}));
+    assert_eq!(missing["cards"][0]["title"], "I couldn't find \"zzqxv\"");
+    let offline = send(&fake, &kept, "define resilient", &json!({}));
+    assert_eq!(
+        offline["cards"][0]["title"],
+        "I couldn't reach the dictionary"
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["define serendipity", "define zzqxv", "define resilient"]
+    );
+}
+
+#[test]
+fn a_shutdown_waits_out_a_countdown_after_the_yes() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (id, counting) = shut_down(&fake, &kept);
+    let card = &counting["card"];
+    let seconds = |name: &str| card[name].as_i64().unwrap() / 1000;
+    assert_eq!(seconds("endsAt") - seconds("startedAt"), 10);
+    // A second click gets the same answer, and nothing is done yet.
+    assert_eq!(yes(&fake, &kept, &id, false), counting);
+    assert!(fake.log.borrow().is_empty());
+    assert_eq!(count_out(&fake, &kept, &id, false)["title"], "Done");
+    assert_eq!(*fake.log.borrow(), ["power Shutdown"]);
+}
+
+#[test]
+fn cancel_stop_or_read_only_mode_during_a_countdown_keeps_the_pc_on() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (id, _) = shut_down(&fake, &kept);
+    assert_eq!(kept.confirms.lock().unwrap().cancel(Some(&id)), 1);
+    assert_eq!(count_out(&fake, &kept, &id, false)["title"], "Cancelled");
+    assert_eq!(yes(&fake, &kept, &id, false)["status"], "unknown");
+
+    let (id, _) = shut_down(&fake, &kept);
+    send(&fake, &kept, "stop", &json!({}));
+    assert_eq!(count_out(&fake, &kept, &id, false)["title"], "Cancelled");
+
+    let (id, _) = shut_down(&fake, &kept);
+    let held = count_out(&fake, &kept, &id, true);
+    assert!(
+        held["detail"].as_str().unwrap().contains("Read-only"),
+        "{held}"
+    );
+    assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
+fn the_bin_is_emptied_only_after_a_yes_and_settings_pages_open() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let asked = send(&fake, &kept, "empty the recycle bin", &json!({}));
+    let card = &asked["cards"][0];
+    assert_eq!(card["title"], "Empty the Recycle Bin?");
+    assert_eq!(card.get("countdownSeconds"), None);
+    assert!(fake.log.borrow().is_empty());
+    let id = card["confirmId"].as_str().unwrap();
+    assert_eq!(yes(&fake, &kept, id, false)["status"], "executed");
+
+    let opened = send(&fake, &kept, "open bluetooth settings", &json!({}));
+    assert_eq!(opened["cards"][0]["title"], "Opening Bluetooth settings");
+    let read_only = json!({ "guardian": { "readOnly": true } });
+    send(&fake, &kept, "sound settings", &read_only);
+    assert_eq!(*fake.log.borrow(), ["empty bin", "settings Bluetooth"]);
 }
 
 #[test]

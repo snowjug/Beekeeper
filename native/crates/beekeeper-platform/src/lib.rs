@@ -34,8 +34,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
-    SystemInfo, Volume,
+    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, PowerAction,
+    SettingsPage, SystemError, SystemInfo, Volume,
 };
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
@@ -257,6 +257,18 @@ impl Platform for SystemPlatform {
 
     fn lock(&self) -> Result<(), SystemError> {
         os::lock()
+    }
+
+    fn empty_bin(&self) -> Result<(), SystemError> {
+        os::empty_bin()
+    }
+
+    fn power(&self, action: PowerAction) -> Result<(), SystemError> {
+        os::power(action)
+    }
+
+    fn open_settings_page(&self, page: SettingsPage) -> Result<(), SystemError> {
+        os::open_settings_page(page)
     }
 
     fn set_dark_mode(&self, dark: Option<bool>) -> Result<bool, SystemError> {

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Machine, Run, Ticket, TimerKind, notes, scheduled};
+use super::{Machine, PowerAction, Run, SystemError, Ticket, TimerKind, notes, scheduled};
 use crate::commands::Context;
 use crate::processes::{RunningProcess, may_end};
 
@@ -28,15 +28,91 @@ pub enum Pending {
     DeleteNote { id: String },
     /// The timers, alarms or reminders that ran when it was asked: one set later stays.
     CancelTimers { kind: TimerKind, ids: Vec<String> },
+    /// Delete what is in the Recycle Bin.
+    EmptyBin,
+    /// Shut down, restart or sleep, after a countdown.
+    Power(PowerAction),
+}
+
+/// Seconds between the yes and a shutdown, restart or sleep, in which Cancel, Esc or "stop" still end it.
+const COUNTDOWN_SECONDS: i64 = 10;
+
+/// What a power action is called, asked and said.
+pub(super) struct PowerWords {
+    pub action: &'static str,
+    pub question: &'static str,
+    pub label: &'static str,
+    pub speech: &'static str,
+    verb: &'static str,
+    counting: &'static str,
+    phrase: &'static str,
+}
+
+impl PowerWords {
+    pub fn detail(&self) -> String {
+        format!(
+            "Your PC {} {COUNTDOWN_SECONDS} seconds after you confirm. You can cancel during the countdown.",
+            self.verb
+        )
+    }
+}
+
+impl PowerAction {
+    pub(super) fn words(self) -> PowerWords {
+        let [action, question, label, speech, verb, counting, phrase] = match self {
+            Self::Shutdown => [
+                "shutdown",
+                "Shut down this PC?",
+                "Shut down",
+                "Shut down your PC?",
+                "shuts down",
+                "Shutting down",
+                "shut down the PC",
+            ],
+            Self::Restart => [
+                "restart",
+                "Restart this PC?",
+                "Restart",
+                "Restart your PC?",
+                "restarts",
+                "Restarting",
+                "restart the PC",
+            ],
+            Self::Sleep => [
+                "sleep",
+                "Put this PC to sleep?",
+                "Sleep",
+                "Put your PC to sleep?",
+                "goes to sleep",
+                "Going to sleep",
+                "put the PC to sleep",
+            ],
+        };
+        PowerWords {
+            action,
+            question,
+            label,
+            speech,
+            verb,
+            counting,
+            phrase,
+        }
+    }
 }
 
 impl Pending {
+    pub(super) fn countdown_seconds(&self) -> Option<i64> {
+        matches!(self, Pending::Power(_)).then_some(COUNTDOWN_SECONDS)
+    }
+
     /// "close that app", as the failure says it.
     fn phrase(&self) -> &'static str {
         match self {
             Pending::ForceClose { .. } => "close that app",
             Pending::DeleteNote { .. } => "delete the note",
             Pending::CancelTimers { .. } => "cancel them",
+            Pending::EmptyBin => "empty the Recycle Bin",
+            Pending::Power(action) => action.words().phrase,
         }
     }
 
@@ -53,7 +129,16 @@ impl Pending {
             Pending::ForceClose { name, targets } => force_close(name, targets, run),
             Pending::DeleteNote { id } => notes::delete_asked(id, run),
             Pending::CancelTimers { kind, ids } => scheduled::cancel_asked(*kind, ids, run),
+            Pending::EmptyBin => changed(run.platform.empty_bin()),
+            Pending::Power(action) => changed(run.platform.power(*action)),
         }
+    }
+}
+
+fn changed(result: Result<(), SystemError>) -> Done {
+    match result {
+        Ok(()) => Done::Executed(None),
+        Err(error) => Done::Failed(error.message),
     }
 }
 
@@ -111,6 +196,8 @@ struct Entry {
     pending: Pending,
     /// The ticket it is being run with: no stop or new question drops it until it is answered.
     running: Option<Ticket>,
+    /// The countdown card, while the countdown runs.
+    counting: Option<Value>,
     /// The answer that the button got, and when.
     done: Option<(i64, Value)>,
 }
@@ -136,6 +223,7 @@ impl Confirmations {
             expires: now + TTL_MS,
             pending,
             running: None,
+            counting: None,
             done: None,
         });
     }
@@ -155,11 +243,27 @@ impl Confirmations {
         if let Some((_, answer)) = &entry.done {
             return Found::Answered(answer.clone());
         }
+        if let Some(card) = &entry.counting {
+            return Found::Answered(json!({ "status": "countdown", "card": card }));
+        }
         if entry.running.is_some() {
             return Found::Running;
         }
         entry.running = Some(ticket.clone());
         Found::Run(entry.pending.clone())
+    }
+
+    /// The countdown of `id` begins; its card is what a second yes gets.
+    fn count(&mut self, id: &str, card: &Value) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.counting = Some(card.clone());
+        }
+    }
+
+    /// What the countdown of `id` was for, once it is over; none when it was cancelled.
+    fn counted(&mut self, id: &str) -> Option<Pending> {
+        let entry = self.entries.iter_mut().find(|entry| entry.id == id)?;
+        entry.counting.take().map(|_| entry.pending.clone())
     }
 
     fn answered(&mut self, id: &str, now: i64, answer: &Value) {
@@ -177,10 +281,10 @@ impl Confirmations {
                 return true;
             }
             cancelled += 1;
-            // What a running one has not done yet, it does not do.
+            // What a running one has not done yet, it does not do. A countdown ends with it.
             entry.running.as_ref().is_some_and(|ticket| {
                 ticket.cancel();
-                true
+                entry.counting.is_none()
             })
         });
         cancelled
@@ -189,7 +293,7 @@ impl Confirmations {
 
 /// The yes: the action runs once, outside the lock so that a stop is heard while it runs, unless the question expired,
 /// read-only mode is on by now or the user stopped it. A second yes gets the same answer. `assistant:confirm`'s answer.
-/// The machine's ticket is `Stops::confirmed`'s.
+/// The machine's ticket is `Stops::confirmed`'s. A power action is answered with its countdown: `counted_down` does it.
 pub fn confirm(id: &str, machine: &Machine) -> Value {
     let lock = || {
         machine
@@ -211,12 +315,62 @@ pub fn confirm(id: &str, machine: &Machine) -> Value {
             Found::Running => return json!({ "status": "unknown" }),
         }
     };
-    let context = Context {
-        now,
+    if let Pending::Power(action) = pending
+        && !machine.ticket.ended()
+        && !(machine.read_only_now)()
+    {
+        let words = action.words();
+        let context = right_now(machine);
+        let card = machine
+            .run(&context, machine.read_only_now, &Value::Null)
+            .card(
+                "countdown",
+                json!({ "confirmId": id, "action": words.action, "title": words.counting,
+                    "detail": words.detail(), "startedAt": now,
+                    "endsAt": now + COUNTDOWN_SECONDS * 1000 }),
+            );
+        lock().count(id, &card);
+        return json!({ "status": "countdown", "card": card });
+    }
+    carry_out(id, &pending, machine)
+}
+
+/// The countdown of `id` is over: what was agreed to is done, unless it was cancelled meanwhile. The card that takes the
+/// countdown's place.
+pub fn counted_down(id: &str, machine: &Machine) -> Value {
+    let context = right_now(machine);
+    let run = machine.run(&context, machine.read_only_now, &Value::Null);
+    let pending = machine
+        .confirms
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .counted(id);
+    let Some(pending) = pending else {
+        return run.status("neutral", "stop", "Cancelled", None);
+    };
+    let answer = carry_out(id, &pending, machine);
+    let message = answer["message"].as_str();
+    match answer["status"].as_str() {
+        Some("executed") if answer["card"].is_object() => answer["card"].clone(),
+        Some("executed") => run.status("success", "check", "Done", None),
+        Some("failed") => run.status("error", "error", "That did not work", message),
+        _ => run.status("neutral", "stop", "Stopped", message),
+    }
+}
+
+/// What a button's action is run with: no words of a request.
+fn right_now<'a>(machine: &Machine<'a>) -> Context<'a> {
+    Context {
+        now: machine.now,
         zone: machine.zone,
         heard: false,
         turns: &[],
-    };
+    }
+}
+
+/// Does what was agreed to and keeps the answer.
+fn carry_out(id: &str, pending: &Pending, machine: &Machine) -> Value {
+    let context = right_now(machine);
     let run = machine.run(&context, machine.read_only_now, &Value::Null);
     let before = machine.revisions();
     let done = if machine.ticket.ended() {
@@ -244,6 +398,10 @@ pub fn confirm(id: &str, machine: &Machine) -> Value {
         }),
         Done::Stopped => json!({ "status": "stopped", "message": pending.stopped() }),
     };
-    lock().answered(id, now, &answer);
+    machine
+        .confirms
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .answered(id, machine.now, &answer);
     answer
 }
