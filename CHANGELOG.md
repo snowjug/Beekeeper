@@ -899,7 +899,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A screenshot of one window or page is no longer a picture of the whole screen.** "Take a screenshot of this window" says that only the whole screen can be taken here and offers **Whole screen**; nothing is saved until you press it.
 - **The "Which one did you mean?" buttons work for an app with a long name and for one called Settings.**
 - **"Search for cats and close Discord" does both,** as does "… and set a five minute timer" or another command after a search; "… and share my documents" is not sent to the web, "google how to create a note and delete a note" deletes nothing, and "hotels and check availability" is still one search.
-- **A spoken "you tube" means YouTube,** "set volume two thirty" (as "to thirty" is sometimes heard) sets it to 30%, and a "set" heard as "said" still sets the volume, the brightness, a timer or an alarm.
+- **A spoken "you tube" means YouTube,** "set volume two thirty" (as "to thirty" is sometimes heard) sets it to 30%, and a "set" heard as "said" still sets the volume or the brightness.
 - **On a slow computer a spoken command is no longer cut off** at a pause while the speech recognizer is still catching up.
 - **"Hey, open Chrome", "take a screenshot now", "sound off" and "volume mute" work,** and "stop the alarm" or "snooze" get an answer instead of a web search (an alarm chimes once; the next one is not cancelled).
 - **Answering Beekeeper's own questions works:** "five" or "make it ten minutes" after "How long?", and "tomorrow morning" (9 AM), "this evening" (6 PM) or "tonight" (8 PM) after "When should I remind you?".

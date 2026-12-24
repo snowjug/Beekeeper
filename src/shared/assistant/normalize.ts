@@ -24,9 +24,8 @@ const LEADING_FILLERS: readonly RegExp[] = [
   /^i want\b(?= (?:the|a|an|you)\b)[\s,]*/,
   /^(?:go ahead and|try to|let's|let us)\b[\s,]*/,
 ];
-/** "said volume to thirty", "said an alarm for seven": only a thing that is set may follow, so no other sentence is changed. */
-const HEARD_SAID =
-  /^said (?=(?:(?:a|an|the|my) )?(?:volume|brightness|sound|timer|alarm|reminder)\b)/;
+/** "said volume to thirty": only for a level, which is changed back as easily; a near miss of "set" starts no timer, alarm or reminder. */
+const HEARD_SAID = /^said (?=(?:(?:the|my) )?(?:volume|brightness|sound)\b)/;
 const TRAILING_FILLERS = /[\s,]*\b(?:please|pls|for me|thanks|thank you|right now)$/;
 /** Punctuation at the end, but not the colon of a drive named there ("in d:", "on my d:", "drive d:"): without it, it is no drive. */
 const TRAILING_MARKS =
