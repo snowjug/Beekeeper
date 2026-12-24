@@ -116,12 +116,13 @@ pub fn is_app_window(window: WindowLooks) -> bool {
         && window.titled
 }
 
-/// `GetSystemPowerStatus`: BatteryFlag 128 is no battery, 8 charging and 255 unknown, which says nothing (None).
+/// `GetSystemPowerStatus`: BatteryFlag 128 is no battery, 8 charging and 255 unknown, which says nothing (None), as
+/// does an unknown (255) AC line of a computer with a battery.
 pub fn windows_battery(flag: u8, ac_line: u8, percent: u8, seconds_left: u32) -> Option<Battery> {
-    if flag == 255 {
+    let has_battery = flag & 128 == 0;
+    if flag == 255 || (has_battery && ac_line == 255) {
         return None;
     }
-    let has_battery = flag & 128 == 0;
     let on_ac = ac_line == 1;
     Some(Battery {
         has_battery,

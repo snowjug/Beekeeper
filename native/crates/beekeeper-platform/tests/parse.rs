@@ -108,6 +108,10 @@ fn a_switch_goes_only_to_a_window_that_alt_tab_shows() {
 #[test]
 fn an_unknown_windows_battery_is_no_reading() {
     assert_eq!(parse::windows_battery(255, 0, 40, u32::MAX), None);
+    // An AC line that is unknown is not "on battery"; a desktop without one is still told.
+    assert_eq!(parse::windows_battery(1, 255, 80, 3600), None);
+    let desktop = parse::windows_battery(128, 255, 255, u32::MAX).unwrap();
+    assert!(!desktop.has_battery && desktop.on_ac);
     let none = parse::windows_battery(128, 1, 255, u32::MAX).unwrap();
     assert!(!none.has_battery && none.on_ac && none.percent.is_none());
     let draining = parse::windows_battery(1, 0, 80, 3600).unwrap();
