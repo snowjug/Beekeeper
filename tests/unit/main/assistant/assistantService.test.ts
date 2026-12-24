@@ -1513,6 +1513,18 @@ describe('a search that goes on to a second step', () => {
   });
 });
 
+describe('a level that the recognizer heard with "said"', () => {
+  it.each([
+    ['said volume two thirty', 'system.setVolume'],
+    ['said brightness to forty', 'system.setBrightness'],
+  ])('is set: "%s" (Windows CI d666cc4)', async (heard, call) => {
+    const { service, services, effects } = setup();
+    await service.submit(heard, 'voice');
+    expect(effects).toContain(call);
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+});
+
 describe('an alarm that has rung', () => {
   it.each(['stop the alarm', 'snooze'])(
     'answers "%s" itself: nothing goes to a search or to a model, and no alarm is cancelled',
