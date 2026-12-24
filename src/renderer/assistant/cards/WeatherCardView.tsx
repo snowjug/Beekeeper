@@ -8,7 +8,8 @@ import { WeatherIcon } from './WeatherIcon';
 export function WeatherCardView({ card, index }: { card: WeatherCard; index: number }) {
   const { current, days, units } = card;
   const focus = days[card.focusDay];
-  const showForecastDay = card.focusDay > 0 && focus !== undefined;
+  // By its label: a day without values leaves a gap, and the first of the list may then not be today.
+  const showForecastDay = focus !== undefined && focus.label !== 'Today';
   const degrees = (value: number): string => formatTemperature(value, units);
 
   return (
