@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use beekeeper_core::actions::{
     Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
 };
-use beekeeper_core::apps::{InstalledApp, merge_apps};
+use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::ScrollSystem;
 use x11rb::connection::Connection;
@@ -89,7 +89,9 @@ fn x_pixels() -> Option<(u32, u32, Vec<u8>)> {
 }
 
 /// The desktop entries of the user, then of the system (with Flatpak's and Snap's).
-pub(crate) fn installed_apps(_: &Path) -> (Vec<InstalledApp>, bool) {
+pub(crate) fn installed_apps(
+    _: &Path,
+) -> (Vec<InstalledApp>, Result<Vec<InstalledApp>, SystemError>) {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let user = std::env::var_os("XDG_DATA_HOME")
         .filter(|folder| !folder.is_empty())
@@ -109,7 +111,7 @@ pub(crate) fn installed_apps(_: &Path) -> (Vec<InstalledApp>, bool) {
         )
         .chain(["/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"].map(PathBuf::from))
         .collect();
-    (merge_apps(apps::desktop_entries(&folders)), true)
+    (apps::desktop_entries(&folders), Ok(Vec::new()))
 }
 
 /// Opens a desktop entry as the desktop does (GLib).

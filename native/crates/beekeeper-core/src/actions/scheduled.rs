@@ -10,6 +10,7 @@ use super::web::head;
 use super::{Done, Outcome, Pending, Run, TimerBook, TimerKind, TimerRecord, count};
 use crate::commands::normalize::normalize;
 use crate::commands::web::js::{self, patterns};
+use crate::commands::without_greeting_and_now;
 
 /// Longer waits belong to reminders.
 const MAX_TIMER_MS: f64 = 86_400_000.0;
@@ -108,7 +109,7 @@ fn at_phrase(at: f64, run: &Run) -> String {
 /// "stop the alarm" and "snooze", which no command claims (a stop must not delete the next alarm): an alarm that rang
 /// chimed once, so nothing is left to do. Given when nothing else takes the words, so that they go to no search.
 pub(super) fn rung_alarm(words: &str, run: &Run) -> Option<Outcome> {
-    let text = normalize(words).text;
+    let text = without_greeting_and_now(&normalize(words).text);
     let snooze = js::captures(&QUIET, &text)?
         .get(1)
         .copied()

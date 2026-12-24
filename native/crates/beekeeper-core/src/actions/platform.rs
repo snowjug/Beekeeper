@@ -133,6 +133,10 @@ pub trait Platform {
             "Apps can't be listed here yet.",
         ))
     }
+    /// Why apps may be missing from the last `installed_apps`, when some could not be listed.
+    fn apps_unlisted(&self) -> Option<SystemError> {
+        None
+    }
     /// Plays, pauses, stops or skips what plays.
     fn control_media(&self, _action: MediaAction) -> Result<MediaOutcome, SystemError> {
         Err(SystemError::new(

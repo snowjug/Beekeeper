@@ -468,13 +468,15 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
     // A new capture, closing the Studio, Esc, "stop" or read-only mode ends it.
     let _held = Held::new(app);
     let platform = app.state::<SystemPlatform>();
-    let asked = platform.captures().ask();
+    let asked = platform.captures().scroll();
     let ticket = app.state::<Desk>().stops.confirmed();
     let ended = {
         let app = app.clone();
         move || {
+            let platform = app.state::<SystemPlatform>();
             ticket.ended()
-                || app.state::<SystemPlatform>().captures().ended(asked)
+                || platform.captures().ended(asked)
+                || platform.captures().finishing(asked)
                 || app.state::<Shell>().read_only()
         }
     };
@@ -489,6 +491,7 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
         let settings = || shell.settings();
         capture(system.as_mut(), &target, &settings, scale, &ended)
     });
+    platform.captures().scrolled(asked);
     // Closed or replaced meanwhile: what was scrolled is not wanted any more.
     let replaced = || platform.captures().ended(asked);
     if replaced() {
@@ -555,8 +558,11 @@ fn open_long(app: &AppHandle, picture: &Picture, settings: &Value, ended: &dyn F
 
 /// "New capture": a screenshot of the screen under the pointer, saved and previewed as the settings say.
 fn take(app: &AppHandle) -> Result<(), String> {
-    let _held = Held::new(app);
     let platform = app.state::<SystemPlatform>();
+    if platform.captures().finish_scroll() {
+        return Ok(());
+    }
+    let _held = Held::new(app);
     let asked = platform.captures().ask();
     let ticket: Ticket = app.state::<Desk>().stops.confirmed();
     // Esc, "stop", closing the Studio or a later capture ends it.

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use beekeeper_core::actions::NoteBook;
 use beekeeper_platform::documents::{self, Document};
+use serde_json::json;
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("bk-documents-{}-{name}", std::process::id()));
@@ -58,6 +59,32 @@ fn the_settings_are_read_as_the_electron_app_reads_them() {
     assert_eq!(read["hotkeys"]["assistant"], "Ctrl+Alt+J");
     // A file that is there and cannot be read is not a missing one: a folder stands for one that is held.
     assert_eq!(documents::settings(&dir), None);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_page_s_change_is_written_into_the_settings_file() {
+    let dir = folder("change");
+    let file = dir.join("Beekeeper").join("settings.json");
+    let change = |path: &std::path::Path, change| documents::change_settings(path, &change, 7);
+    // The first change of an install without the Electron app.
+    let (next, written) = change(&file, json!({ "voice": { "wakeWord": true } })).unwrap();
+    written.unwrap();
+    assert_eq!(next["voice"]["wakeWord"], true);
+    assert_eq!(documents::settings(&file).unwrap(), next);
+    // A refused change leaves the file, and one that is held is not written over.
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(change(&file, json!({ "voice": { "wakeWord": 1 } })).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    assert!(change(&dir, json!({})).is_err());
+    // One that is no JSON is kept aside.
+    fs::write(&file, "{").unwrap();
+    change(&file, json!({ "voice": { "wakeWord": true } }))
+        .unwrap()
+        .1
+        .unwrap();
+    let aside = dir.join("Beekeeper").join("settings.json.corrupt-7");
+    assert_eq!(fs::read_to_string(aside).unwrap(), "{");
     fs::remove_dir_all(dir).unwrap();
 }
 

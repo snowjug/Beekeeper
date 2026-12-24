@@ -31,6 +31,8 @@ struct Fake {
     browser_app: bool,
     /// Two apps with names of five words are installed too.
     long_named_apps: bool,
+    /// The Store's apps could not be listed.
+    unlisted: bool,
     /// Stops while a picture is saved, which then cannot be taken away.
     stuck: Option<Stops>,
     /// The clipboard refuses pictures.
@@ -223,6 +225,10 @@ impl Platform for Fake {
             apps.push(shortcut("Review Suite Dashboard Enterprise Beta"));
         }
         Ok(apps)
+    }
+    fn apps_unlisted(&self) -> Option<SystemError> {
+        self.unlisted
+            .then(|| SystemError::new(ErrorKind::Failed, "The Store apps could not be listed."))
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
@@ -693,20 +699,29 @@ fn a_how_to_search_deletes_no_note_and_searches_only_the_question() {
 fn a_rung_alarm_and_short_answers_are_understood() {
     let fake = Fake::default();
     let kept = Kept::default();
-    let quiet = send(&fake, &kept, "stop the alarm", &json!({}));
-    assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing");
-    send(&fake, &kept, "set a timer", &json!({}));
-    let timer = send(&fake, &kept, "five", &json!({}));
-    assert_eq!(timer["speech"], "Timer set for 5 minutes");
-    send(&fake, &kept, "remind me to call mom", &json!({}));
-    let reminder = send(&fake, &kept, "tomorrow morning", &json!({}));
-    assert!(
-        reminder["speech"]
-            .as_str()
-            .unwrap()
-            .contains("tomorrow at 9:00 AM"),
-        "{reminder}"
-    );
+    for stop in [
+        "stop the alarm",
+        "stop the alarm now",
+        "hey, stop the alarm",
+    ] {
+        let quiet = send(&fake, &kept, stop, &json!({}));
+        assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing", "{stop}");
+    }
+    for (answer, minutes) in [("five", 5), ("hey, five", 5), ("ten minutes now", 10)] {
+        send(&fake, &kept, "set a timer", &json!({}));
+        let timer = send(&fake, &kept, answer, &json!({}));
+        let speech = format!("Timer set for {minutes} minutes");
+        assert_eq!(timer["speech"], speech, "{answer}");
+    }
+    for answer in ["tomorrow morning", "make it tomorrow morning"] {
+        send(&fake, &kept, "remind me to call mom", &json!({}));
+        let reminder = send(&fake, &kept, answer, &json!({}));
+        let speech = reminder["speech"].as_str().unwrap();
+        assert!(
+            speech.contains("tomorrow at 9:00 AM"),
+            "{answer}: {reminder}"
+        );
+    }
     assert!(fake.log.borrow().is_empty());
 }
 
@@ -886,6 +901,20 @@ fn a_later_capture_or_closing_the_studio_ends_a_capture() {
 }
 
 #[test]
+fn new_capture_during_a_scroll_capture_ends_it_and_takes_none() {
+    let captures = Captures::default();
+    assert!(!captures.finish_scroll());
+    let scroll = captures.scroll();
+    assert!(!captures.finishing(scroll));
+    // The screenshot key: the scrolling ends with what it has, and nothing supersedes it.
+    assert!(captures.finish_scroll());
+    assert!(captures.finishing(scroll));
+    assert!(!captures.ended(scroll));
+    captures.scrolled(scroll);
+    assert!(!captures.finish_scroll());
+}
+
+#[test]
 fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
     let fake = Fake::default();
     let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
@@ -1052,6 +1081,22 @@ fn an_offered_apps_button_still_means_it_after_other_requests_and_is_never_searc
     let old = send_from(&fake, &kept, "chip", &text, &json!({}));
     assert_eq!(old["cards"][0]["title"], "I can't find that app any more");
     assert_eq!(fake.log.borrow().len(), 1);
+}
+
+#[test]
+fn an_app_is_not_called_absent_while_some_could_not_be_listed() {
+    let fake = Fake {
+        unlisted: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let missing = send(&fake, &kept, "open zzqxv", &json!({}));
+    assert_eq!(
+        missing["cards"][0]["title"], "I couldn't look through your apps",
+        "{missing}"
+    );
+    send(&fake, &kept, "open chrome", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["launch Google Chrome.lnk"]);
 }
 
 #[test]

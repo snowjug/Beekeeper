@@ -41,6 +41,9 @@ pub struct InstalledApp {
     /// Another app of the same name and kind leads elsewhere and was left out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub twin: bool,
+    /// What a shortcut of the Start menu started when it was listed: one that starts something else is not opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
 }
 
 impl InstalledApp {
@@ -53,6 +56,7 @@ impl InstalledApp {
             kind,
             target: target.into(),
             twin: false,
+            lead: None,
         }
     }
 }

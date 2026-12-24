@@ -231,6 +231,9 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
     let mut used = None;
     let sure = |found: &Option<(&str, Found)>| found.as_ref().is_some_and(|f| f.1.score >= SURE);
     if !sure(&best) {
+        // An answer to a question is never sure ("five"): when nothing reads the words as they are, the asking command's
+        // answer is taken.
+        let waiting = best.is_none().then(|| asking(context)).flatten();
         // Without the greeting first, and without "now" only if that is not enough: a note said after a greeting keeps
         // its "now".
         let greeted = js::replace_first(&GREETING, &input.text, "");
@@ -244,7 +247,7 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
                 text: bare,
             };
             let again = read(&plain);
-            if sure(&again) {
+            if sure(&again) || again.as_ref().is_some_and(|(id, _)| waiting == Some(*id)) {
                 (best, used) = (again, Some(plain));
                 break;
             }
@@ -256,6 +259,11 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
         slots: found.slots,
         input: used.unwrap_or(input),
     })
+}
+
+/// `text` without a greeting before it and a "now" after it.
+pub(crate) fn without_greeting_and_now(text: &str) -> String {
+    js::replace_first(&NOW_AFTER, &js::replace_first(&GREETING, text, ""), "")
 }
 
 patterns! {

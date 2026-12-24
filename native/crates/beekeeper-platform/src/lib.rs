@@ -10,6 +10,7 @@ pub mod parse;
 pub mod powershell;
 mod process;
 pub mod screen;
+pub mod shortcut;
 mod system_info;
 pub mod typing;
 
@@ -36,7 +37,7 @@ use beekeeper_core::actions::{
     Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
     SystemInfo, Volume,
 };
-use beekeeper_core::apps::InstalledApp;
+use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::{ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
@@ -69,14 +70,29 @@ struct AppList {
     read: Instant,
     keep: Duration,
     apps: Vec<InstalledApp>,
+    /// The Store's apps as they were last listed; none while they never were.
+    packaged: Option<Vec<InstalledApp>>,
 }
 
-fn read_apps(data_dir: &Path) -> AppList {
-    let (apps, complete) = os::installed_apps(data_dir);
+/// The built-ins and shortcuts, and apart from them the Store's apps, which Windows may fail to list.
+type Read = (Vec<InstalledApp>, Result<Vec<InstalledApp>, SystemError>);
+
+/// The list of what was read: the Store's apps of the list `before` stay when they could not be listed again.
+fn listed((others, packaged): Read, before: Option<&AppList>) -> AppList {
+    let (packaged, keep) = match packaged {
+        Ok(packaged) => (Some(packaged), APPS_KEPT),
+        Err(error) => {
+            eprintln!("The packaged apps could not be listed: {}", error.message);
+            let kept = before.and_then(|list| list.packaged.clone());
+            (kept, APPS_SHORT)
+        }
+    };
+    let store = packaged.iter().flatten().cloned();
     AppList {
         read: Instant::now(),
-        keep: if complete { APPS_KEPT } else { APPS_SHORT },
-        apps,
+        keep,
+        apps: merge_apps(others.into_iter().chain(store)),
+        packaged,
     }
 }
 
@@ -293,7 +309,7 @@ impl Platform for SystemPlatform {
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         let mut list = self.apps.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(known) = list.as_mut() else {
-            let first = process::unstoppable(|| read_apps(&self.data_dir));
+            let first = process::unstoppable(|| listed(os::installed_apps(&self.data_dir), None));
             let apps = first.apps.clone();
             *list = Some(first);
             return Ok(apps);
@@ -303,11 +319,19 @@ impl Platform for SystemPlatform {
             known.read = Instant::now();
             let (data_dir, shared) = (self.data_dir.clone(), Arc::clone(&self.apps));
             std::thread::spawn(move || {
-                let read = read_apps(&data_dir);
-                *shared.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
+                let read = os::installed_apps(&data_dir);
+                let mut list = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                *list = Some(listed(read, list.as_ref()));
             });
         }
         Ok(known.apps.clone())
+    }
+
+    fn apps_unlisted(&self) -> Option<SystemError> {
+        let list = self.apps.lock().unwrap_or_else(PoisonError::into_inner);
+        list.as_ref()
+            .is_some_and(|list| list.packaged.is_none())
+            .then(|| SystemError::new(ErrorKind::Failed, "The Store apps could not be listed."))
     }
 
     fn capture_screen(&self) -> Result<Picture, SystemError> {
@@ -402,5 +426,42 @@ impl Platform for SystemPlatform {
 
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         os::launch(app)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use beekeeper_core::apps::AppKind;
+
+    use super::*;
+
+    #[test]
+    fn the_store_apps_listed_before_stay_and_apps_never_listed_are_told_missing() {
+        let others = || {
+            vec![InstalledApp::new(
+                "Notepad",
+                AppKind::Builtin,
+                "notepad.exe",
+            )]
+        };
+        let failed = || Err(SystemError::new(ErrorKind::Timeout, "Too slow."));
+        let platform = SystemPlatform::new(PathBuf::new(), None);
+        let names = || -> Vec<String> {
+            let apps = platform.installed_apps().unwrap();
+            apps.into_iter().map(|app| app.name).collect()
+        };
+        let show = |list| *platform.apps.lock().unwrap() = Some(list);
+
+        show(listed((others(), failed()), None));
+        assert_eq!(names(), ["Notepad"]);
+        assert!(platform.apps_unlisted().is_some());
+
+        let store = InstalledApp::new("Calculator", AppKind::Packaged, "calc!App");
+        let first = listed((others(), Ok(vec![store])), None);
+        let again = listed((others(), failed()), Some(&first));
+        assert_eq!(again.keep, APPS_SHORT);
+        show(again);
+        assert_eq!(names(), ["Notepad", "Calculator"]);
+        assert!(platform.apps_unlisted().is_none());
     }
 }

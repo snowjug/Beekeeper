@@ -93,6 +93,7 @@ fn match_answer(input: &Input, context: &Context) -> Option<Found> {
 /// A part of a day as the whole answer ("tonight", "tomorrow morning", "in the evening"), or "tomorrow" alone, at the
 /// hour that it most often means; the reminder's card says which time it is.
 fn part_of_day_answered(text: &str, context: &Context, day: Option<&str>) -> Option<f64> {
+    let text = text.strip_prefix("make it ").unwrap_or(text);
     let found = js::captures(&PART_OF_DAY, text)?;
     let group = |at: usize| found.get(at).copied().flatten();
     let part = group(2).unwrap_or("morning");
