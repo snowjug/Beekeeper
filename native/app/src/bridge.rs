@@ -183,7 +183,7 @@ pub fn ipc(
         "guardian:status" => json!({ "privateSession": false }),
         // Focus mode is not in Rust yet.
         "focus:status" => json!({ "active": false }),
-        "speech:status" => app.state::<Speech>().status(),
+        "speech:status" => app.state::<Speech>().status_for(role),
         "speech:preload" => {
             app.state::<Speech>().preload(&input, &shell.settings());
             Value::Null

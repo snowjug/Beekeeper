@@ -63,6 +63,25 @@ pub fn pack_ready(root: &Path, pack: &str) -> bool {
         })
 }
 
+/// The speech state that each page heard last, from `speech:status` or `speech:state`.
+#[derive(Debug, Default)]
+pub struct Told(BTreeMap<String, Value>);
+
+impl Told {
+    pub fn heard(&mut self, page: &str, state: &Value) {
+        self.0.insert(page.to_string(), state.clone());
+    }
+
+    /// `state` when `page` heard another one, as when a pack was installed while Beekeeper runs.
+    pub fn news(&mut self, page: &str, state: Value) -> Option<Value> {
+        if self.0.get(page) == Some(&state) {
+            return None;
+        }
+        self.heard(page, &state);
+        Some(state)
+    }
+}
+
 /// The Whisper model to hear with: the one that the settings prefer if it is there, else the other, else none.
 pub fn whisper_size(preferred: &str, ready: impl Fn(&str) -> bool) -> Option<&'static str> {
     let order = if preferred == "base" {

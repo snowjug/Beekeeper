@@ -286,6 +286,10 @@ pub fn show(app: &AppHandle, source: &str) {
     if let Err(error) = window.show().and_then(|()| window.set_focus()) {
         eprintln!("The bar could not be shown: {error}");
     }
+    // A pack that was installed while Beekeeper runs is heard of before the page listens.
+    if let Some(state) = app.state::<Speech>().news_for(ASSISTANT) {
+        send(app, ASSISTANT, "speech:state", state);
+    }
     // The shortcut, the tray and the wake word open it to be spoken to, where there is a model to hear with.
     let listen = matches!(source, "hotkey" | "tray" | "wake") && app.state::<Speech>().hears();
     send(

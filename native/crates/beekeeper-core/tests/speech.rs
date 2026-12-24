@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use beekeeper_core::speech::{
-    detect_language, hearable, language, pack_ready, packs, recording, speak_request,
+    Told, detect_language, hearable, language, pack_ready, packs, recording, speak_request,
     split_for_whisper, transcribe, trim_silence, voice_sid, whisper_size,
 };
 use serde::Deserialize;
@@ -152,6 +152,38 @@ fn says_which_packs_are_there() {
     assert!(!pack_ready(&root, "nothing"));
     fs::write(folder.join("base-tokens.txt"), "cut off").expect("a change");
     assert!(!pack_ready(&root, "whisper-base"));
+    fs::remove_dir_all(&root).expect("removed");
+}
+
+#[test]
+fn a_pack_installed_while_it_runs_is_told_to_the_page_before_it_listens() {
+    let root =
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("told-{}", std::process::id()));
+    let state = || json!({ "whisper-base": pack_ready(&root, "whisper-base") });
+    let mut told = Told::default();
+    // The page asks at its start, when there is no pack.
+    told.heard("assistant", &state());
+    assert_eq!(told.news("assistant", state()), None);
+
+    // The Electron app installs it meanwhile.
+    let folder = root.join("whisper-base");
+    fs::create_dir_all(&folder).expect("a folder");
+    for (name, bytes) in [
+        ("base-encoder.int8.onnx", 29_120_534),
+        ("base-decoder.int8.onnx", 130_672_026),
+        ("base-tokens.txt", 816_730),
+    ] {
+        fs::File::create(folder.join(name))
+            .and_then(|file| file.set_len(bytes))
+            .expect("a file");
+    }
+    fs::write(folder.join("pack.json"), "{}").expect("the marker");
+
+    let ready = json!({ "whisper-base": true });
+    assert_eq!(told.news("assistant", state()), Some(ready.clone()));
+    assert_eq!(told.news("assistant", state()), None);
+    // Each page heard what it heard.
+    assert_eq!(told.news("dictation", state()), Some(ready));
     fs::remove_dir_all(&root).expect("removed");
 }
 
