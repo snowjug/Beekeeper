@@ -1,8 +1,10 @@
 //! Dictation's text and audio, against the Electron app's (generated/dictation-cases.json).
 
+use beekeeper_core::bar::Rect;
 use beekeeper_core::dictation::text::post_process;
 use beekeeper_core::dictation::{
-    AudioFacts, Key, abort_message, analyze_audio, keys, messages, transcribe_error_message,
+    AudioFacts, Key, abort_message, analyze_audio, keys, messages, pill_bounds,
+    transcribe_error_message,
 };
 use serde::Deserialize;
 
@@ -106,6 +108,36 @@ fn keys_type_line_breaks_as_enter_and_skip_controls() {
             (Some(Key::Enter), 1),
         ]
     );
+}
+
+#[test]
+fn the_pill_stays_inside_the_work_area_at_any_scaling() {
+    let area = |x, y, width, height| Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+    assert_eq!(
+        pill_bounds(area(0.0, 0.0, 1920.0, 1040.0), 1.0),
+        area(780.0, 928.0, 360.0, 84.0)
+    );
+    for (work, scale) in [
+        // A portrait screen left of and above the first, at 400 %: the pill would be 1440 wide.
+        (area(-1080.0, -1920.0, 1080.0, 1872.0), 4.0),
+        // A work area lower than the pill and its margin.
+        (area(1920.0, -300.0, 800.0, 90.0), 1.0),
+        (area(0.0, 0.0, 300.0, 60.0), 1.25),
+    ] {
+        let pill = pill_bounds(work, scale);
+        assert!(
+            pill.x >= work.x
+                && pill.y >= work.y
+                && pill.x + pill.width <= work.x + work.width
+                && pill.y + pill.height <= work.y + work.height,
+            "{pill:?} in {work:?}"
+        );
+    }
 }
 
 #[test]

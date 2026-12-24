@@ -7,6 +7,29 @@ use std::sync::LazyLock;
 
 use regex_lite::Regex;
 
+use crate::bar::Rect;
+
+/// The pill's window in logical pixels, and how far above the bottom of the work area it sits.
+pub const PILL_SIZE: (f64, f64) = (360.0, 84.0);
+const BOTTOM_MARGIN: f64 = 28.0;
+
+/// The pill's window on a screen, in its pixels: at the bottom middle of the work area, no larger than it and wholly
+/// inside it.
+pub fn pill_bounds(work: Rect, scale: f64) -> Rect {
+    let width = (PILL_SIZE.0 * scale).round().min(work.width);
+    let height = (PILL_SIZE.1 * scale).round().min(work.height);
+    let x = (work.x + (work.width - width) / 2.0).round();
+    let y = (work.y + work.height - height - BOTTOM_MARGIN * scale)
+        .round()
+        .max(work.y);
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
 /// Frames quieter than this never count as voiced (matches the recorder's detector).
 const MIN_VOICED_RMS: f64 = 0.012;
 /// How far above the background (the quietest tenth of the frames) speech has to rise.
