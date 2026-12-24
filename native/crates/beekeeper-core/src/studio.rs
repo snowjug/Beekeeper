@@ -80,6 +80,9 @@ pub fn new_capture(
 pub struct Captures {
     asked: AtomicU64,
     closed: AtomicU64,
+    /// The number of the scroll capture under way, and of the one that "New capture" ended; 0 for none.
+    scrolling: AtomicU64,
+    finishing: AtomicU64,
 }
 
 /// A capture that was asked for.
@@ -120,6 +123,36 @@ impl Captures {
     /// The Studio was closed.
     pub fn close(&self) {
         self.closed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// A scroll capture: asked for as with `ask`, and until `scrolled` "New capture" only ends it.
+    pub fn scroll(&self) -> Asked {
+        let asked = self.ask();
+        self.scrolling.store(asked.number, Ordering::SeqCst);
+        asked
+    }
+
+    /// The scroll capture is over.
+    pub fn scrolled(&self, asked: Asked) {
+        let _ =
+            self.scrolling
+                .compare_exchange(asked.number, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    /// "New capture" while a window is scrolled ends the scrolling, as its key does in the app: what it has is the
+    /// picture, and no screenshot is taken. False when nothing is scrolled.
+    pub fn finish_scroll(&self) -> bool {
+        let number = self.scrolling.load(Ordering::SeqCst);
+        let scrolls = number != 0 && number == self.latest();
+        if scrolls {
+            self.finishing.store(number, Ordering::SeqCst);
+        }
+        scrolls
+    }
+
+    /// Whether "New capture" ended this scroll capture.
+    pub fn finishing(&self, asked: Asked) -> bool {
+        self.finishing.load(Ordering::SeqCst) == asked.number
     }
 
     pub fn ended(&self, asked: Asked) -> bool {

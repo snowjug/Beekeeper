@@ -892,6 +892,20 @@ fn a_later_capture_or_closing_the_studio_ends_a_capture() {
 }
 
 #[test]
+fn new_capture_during_a_scroll_capture_ends_it_and_takes_none() {
+    let captures = Captures::default();
+    assert!(!captures.finish_scroll());
+    let scroll = captures.scroll();
+    assert!(!captures.finishing(scroll));
+    // The screenshot key: the scrolling ends with what it has, and nothing supersedes it.
+    assert!(captures.finish_scroll());
+    assert!(captures.finishing(scroll));
+    assert!(!captures.ended(scroll));
+    captures.scrolled(scroll);
+    assert!(!captures.finish_scroll());
+}
+
+#[test]
 fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
     let fake = Fake::default();
     let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
