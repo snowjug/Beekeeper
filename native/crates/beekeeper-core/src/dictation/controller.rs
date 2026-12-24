@@ -48,8 +48,10 @@ pub enum Source {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cancel {
-    /// Esc, the pill's button or a second press of the shortcut.
+    /// The pill's button or a second press of the shortcut.
     User,
+    /// Esc, the user's stop: what runs for them ends too.
+    Escape,
     /// The microphone was switched off (GU-01): nothing more is heard or typed.
     MicOff,
 }
@@ -105,6 +107,8 @@ pub trait Ports {
     fn destroy_pill(&self);
     /// Takes Esc for the dictation (or gives it back).
     fn escape(&self, armed: bool);
+    /// Stops what runs for the user and drops what waits for a yes.
+    fn stop_running(&self);
     fn transcribe(&self, samples: &[f32], language: &str) -> Result<String, String>;
     /// Types (or pastes) `text` into `target`, going on only while `go_on` says so.
     fn type_text(
@@ -609,6 +613,9 @@ impl<P: Ports> Dictation<P> {
     }
 
     pub fn cancel(&self, why: Cancel) {
+        if why == Cancel::Escape {
+            self.ports.stop_running();
+        }
         {
             let mut state = self.lock();
             if matches!(state.phase, Phase::Idle | Phase::Finishing)

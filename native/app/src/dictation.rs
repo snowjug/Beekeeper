@@ -20,6 +20,7 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
+use crate::desk::Desk;
 use crate::microphone;
 use crate::shell::{self, ASSISTANT, Shell};
 use crate::speech;
@@ -340,6 +341,10 @@ impl Ports for AppPorts {
         if let Err(error) = done {
             eprintln!("Esc is not the dictation's: {error}");
         }
+    }
+
+    fn stop_running(&self) {
+        self.app.state::<Desk>().stop();
     }
 
     fn transcribe(&self, samples: &[f32], language: &str) -> Result<String, String> {

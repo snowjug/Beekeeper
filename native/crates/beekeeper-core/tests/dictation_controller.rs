@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use beekeeper_core::actions::Stops;
 use beekeeper_core::dictation::controller::{
     Alarm, Cancel, Dictation, Phase, Ports, Source, Target, Timer, Typed,
 };
@@ -27,6 +28,8 @@ struct App {
     now: Cell<u64>,
     /// Pressed while the words are transcribed.
     esc_during_transcribe: Cell<bool>,
+    /// What runs for the user, which Esc stops.
+    stops: Stops,
     me: RefCell<Weak<Dictation<App>>>,
 }
 
@@ -99,6 +102,9 @@ impl Ports for App {
     }
     fn escape(&self, armed: bool) {
         self.note(format!("esc {armed}"));
+    }
+    fn stop_running(&self) {
+        self.stops.stop();
     }
     fn transcribe(&self, _: &[f32], language: &str) -> Result<String, String> {
         self.note(format!("transcribe {language}"));
@@ -321,6 +327,18 @@ fn says_why_it_does_not_listen() {
     dictation.toggle(Source::Hotkey);
     assert!(dictation.ports().has("destroy pill"));
     assert_eq!(dictation.phase(), Phase::Idle);
+}
+
+#[test]
+fn esc_also_stops_what_runs_for_the_user_and_the_pills_button_does_not() {
+    let dictation = app();
+    let ticket = dictation.ports().stops.confirmed();
+    dictation.toggle(Source::Hotkey);
+    dictation.cancel(Cancel::User);
+    assert!(!ticket.ended());
+    dictation.toggle(Source::Hotkey);
+    dictation.cancel(Cancel::Escape);
+    assert!(ticket.ended());
 }
 
 #[test]

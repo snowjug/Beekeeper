@@ -27,6 +27,8 @@ struct Fake {
     cancel: Option<Arc<Mutex<Confirmations>>>,
     /// An app called "Browser" is installed too.
     browser_app: bool,
+    /// Two apps with names of five words are installed too.
+    long_named_apps: bool,
     /// Stops while a picture is saved, which then cannot be taken away.
     stuck: Option<Stops>,
 }
@@ -206,6 +208,10 @@ impl Platform for Fake {
         .to_vec();
         if self.browser_app {
             apps.push(shortcut("Browser"));
+        }
+        if self.long_named_apps {
+            apps.push(shortcut("Review Suite Dashboard Enterprise Alpha"));
+            apps.push(shortcut("Review Suite Dashboard Enterprise Beta"));
         }
         Ok(apps)
     }
@@ -655,6 +661,26 @@ fn a_search_and_a_step_are_both_done() {
 }
 
 #[test]
+fn a_how_to_search_deletes_no_note_and_searches_only_the_question() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "take a note buy milk", &json!({}));
+    let searched = send(
+        &fake,
+        &kept,
+        "google how to create a note and delete a note",
+        &json!({}),
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["open https://www.google.com/search?q=how%20to%20create%20a%20note"]
+    );
+    assert_eq!(searched["cards"][1]["title"], "I only searched");
+    let listed = send(&fake, &kept, "show my notes", &json!({}));
+    assert!(listed.to_string().contains("buy milk"), "{listed}");
+}
+
+#[test]
 fn dark_mode_is_set_and_toggled() {
     let fake = Fake::default();
     let kept = Kept::default();
@@ -769,11 +795,21 @@ fn a_file_at_a_root_is_never_searched_on_the_web() {
         "read the file /[payroll]",
         "open file /$payroll",
         r#"read "/[payroll]""#,
+        // c-sec 170127: words that describe the file, in a folder of the system, typed with its capitals.
+        r"read the error log C:\ProgramData\Acme\deal-price-917.log",
+        // c-adv 233842: names that look like a pattern's escapes are files when they are read.
+        r"read the file at \u2026",
+        r"read the file \t",
+        r"open \d",
     ] {
         let fake = Fake::default();
         let result = send(&fake, &Kept::default(), text, &json!({}));
         assert!(fake.log.borrow().is_empty(), "{text}: {result}");
     }
+    // A question about a pattern is still searched.
+    let fake = Fake::default();
+    send(&fake, &Kept::default(), r"explain \d+ in regex", &json!({}));
+    assert_eq!(fake.log.borrow().len(), 1);
 }
 
 #[test]
@@ -849,6 +885,27 @@ fn an_app_is_opened_asked_about_or_not_found() {
             "open https://www.youtube.com/",
         ]
     );
+}
+
+#[test]
+fn an_offered_apps_button_still_means_it_after_other_requests_and_is_never_searched() {
+    let fake = Fake {
+        long_named_apps: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let asked = send(&fake, &kept, "open review suite", &json!({}));
+    let button = &asked["cards"][0]["actions"][0];
+    let text = button["text"].as_str().unwrap().to_string();
+    let name = button["label"].as_str().unwrap().replace("Open ", "");
+    send(&fake, &kept, "what time is it", &json!({}));
+    send_from(&fake, &kept, "chip", &text, &json!({}));
+    assert_eq!(*fake.log.borrow(), [format!("launch {name}.lnk")]);
+    // Long after its question, the button opens nothing and searches nothing.
+    kept.at.set(11 * 60_000);
+    let old = send_from(&fake, &kept, "chip", &text, &json!({}));
+    assert_eq!(old["cards"][0]["title"], "I can't find that app any more");
+    assert_eq!(fake.log.borrow().len(), 1);
 }
 
 #[test]

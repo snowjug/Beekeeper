@@ -649,7 +649,13 @@ pub(super) fn weather(slots: &Value, run: &Run) -> Outcome {
         .next()
         .map_or(forecast.place.as_str(), str::trim);
     let question = slots["question"].as_str().unwrap_or("general");
-    let verdict = (question == "rain").then(|| rain_verdict(day, focus, city));
+    // Named by the calendar (the label), not by its place in the list: a day without values leaves a gap there.
+    let ahead = match day.label.as_str() {
+        "Today" => 0,
+        "Tomorrow" => 1,
+        _ => 2,
+    };
+    let verdict = (question == "rain").then(|| rain_verdict(day, ahead, city));
     let url = format!(
         "https://www.bing.com/search?q={}",
         encode_component(&format!("weather {}", forecast.place))
@@ -660,7 +666,7 @@ pub(super) fn weather(slots: &Value, run: &Run) -> Outcome {
     fields["openUrl"] = json!(url);
     fields["verdict"] = json!(verdict.as_ref().map(|(text, _)| text));
     let speech = verdict.map_or_else(
-        || speech_for(&forecast, day, question, focus, city),
+        || speech_for(&forecast, day, question, ahead, city),
         |(_, speech)| speech,
     );
     let mut context = json!({ "focusDay": focus, "focusDate": day.date });

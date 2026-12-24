@@ -1531,6 +1531,10 @@ mod tests {
             "read /$payroll",
             "open /+medical",
             "read /[payroll]",
+            // c-sec 170127: words that describe the file, in a folder of the system too.
+            r"read the error log c:\programdata\acme\deal-price-917.log",
+            r"open the latest sales report c:\programdata\acme\q3.xlsx",
+            r"summarize the crash log at c:\windows\temp\payroll-crash.txt",
             r"read \[payroll]",
             r"open \+medical",
             r"read \$payroll",

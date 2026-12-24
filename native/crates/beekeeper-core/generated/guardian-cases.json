@@ -225,6 +225,10 @@
       "app": "notepad.exe",
       "title": "​",
       "access": "never"
+    },
+    {
+      "app": "Control Panel",
+      "access": "never"
     }
   ],
   "windows": [
@@ -335,6 +339,48 @@
       "Documents",
       false,
       false
+    ],
+    [
+      "explorer",
+      "Control Panel",
+      false,
+      true
+    ],
+    [
+      "explorer",
+      "All Control Panel Items",
+      false,
+      true
+    ],
+    [
+      "explorer",
+      "Programs - File Explorer",
+      false,
+      true
+    ],
+    [
+      "explorer",
+      "Control Panel\\Network and Internet",
+      false,
+      true
+    ],
+    [
+      "explorer",
+      "My Programs",
+      false,
+      false
+    ],
+    [
+      "explorer",
+      "Downloads",
+      false,
+      false
+    ],
+    [
+      "control",
+      "Settings",
+      false,
+      true
     ]
   ]
 }
