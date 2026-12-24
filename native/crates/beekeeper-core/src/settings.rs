@@ -2,6 +2,8 @@
 //! from the TypeScript (`gen/`); the user's file is read as `parseStoredSettings` (src/shared/settings.ts) reads it.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory};
@@ -335,6 +337,15 @@ fn with_restrictions(section: &str, written: Option<&Value>) -> Value {
         kept["appRules"] = Value::Array(kept_rules);
     }
     kept
+}
+
+/// The Electron app's data folder (`configureUserData`, src/main/paths.ts): BEEKEEPER_USER_DATA (`chosen`) when it is
+/// set, else Beekeeper in the system's folder of application data.
+pub fn electron_data(chosen: Option<OsString>, app_data: Option<PathBuf>) -> Option<PathBuf> {
+    chosen
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| app_data.map(|folder| folder.join("Beekeeper")))
 }
 
 /// The settings as the Rust app uses them. A browser gives microphones ids of its own for each origin, so the one that was

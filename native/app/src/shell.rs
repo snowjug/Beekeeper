@@ -65,17 +65,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The Electron app's data folder: the Rust app starts with what the user chose and downloaded there.
 fn electron_data() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let folder = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        home.map(|h| h.join("Library").join("Application Support"))
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| home.map(|h| h.join(".config")))
-    };
-    folder.map(|f| f.join("Beekeeper"))
+    // `dirs` gives the folder that Electron calls `appData`: on Windows the known folder, also without %APPDATA%.
+    settings::electron_data(std::env::var_os("BEEKEEPER_USER_DATA"), dirs::config_dir())
 }
 
 /// The Electron app's settings file.

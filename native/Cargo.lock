@@ -282,6 +282,7 @@ dependencies = [
  "beekeeper-platform",
  "beekeeper-speech",
  "chrono",
+ "dirs",
  "gtk",
  "iana-time-zone",
  "objc2",

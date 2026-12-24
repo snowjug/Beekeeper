@@ -1,5 +1,7 @@
 //! The bridge's rules, the settings and the shortcuts.
 
+use std::path::PathBuf;
+
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::{ipc, schema, settings};
 use serde_json::json;
@@ -49,6 +51,19 @@ fn a_microphone_chosen_in_the_electron_app_is_left_to_the_system() {
     assert_eq!(view["voice"]["micDeviceId"], "default");
     assert_eq!(read["voice"]["micDeviceId"], "default");
     assert_eq!(read["voice"]["language"], "hi");
+}
+
+#[test]
+fn the_electron_apps_data_is_where_beekeeper_user_data_says() {
+    let app_data = PathBuf::from("/home/u/.config");
+    let at = |chosen: Option<&str>| {
+        settings::electron_data(chosen.map(Into::into), Some(app_data.clone()))
+    };
+    assert_eq!(at(Some("/mnt/share/bee")), Some("/mnt/share/bee".into()));
+    for unset in [None, Some("")] {
+        assert_eq!(at(unset), Some(app_data.join("Beekeeper")), "{unset:?}");
+    }
+    assert_eq!(settings::electron_data(None, None), None);
 }
 
 #[test]
