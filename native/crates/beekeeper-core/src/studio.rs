@@ -183,6 +183,8 @@ pub fn keep_long(
         && let Err(error) = platform.copy_image(&picture.png)
     {
         eprintln!("The long picture could not be copied: {}", error.message);
+        // The clipboard still holds what was there before.
+        platform.notify("Screenshot not copied", "Use Copy in the preview.");
     }
     Long { saved, unsaved }
 }

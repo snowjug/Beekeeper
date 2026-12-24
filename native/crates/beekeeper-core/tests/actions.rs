@@ -31,6 +31,8 @@ struct Fake {
     long_named_apps: bool,
     /// Stops while a picture is saved, which then cannot be taken away.
     stuck: Option<Stops>,
+    /// The clipboard refuses pictures.
+    no_copy: bool,
 }
 
 impl Fake {
@@ -191,7 +193,10 @@ impl Platform for Fake {
     }
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         self.note("copy".into());
-        Ok(())
+        match self.no_copy {
+            true => Err(SystemError::new(ErrorKind::Failed, "In use.")),
+            false => Ok(()),
+        }
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
@@ -764,6 +769,32 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
     fake.log.borrow_mut().clear();
     keep_long(&settings, &fake, "Long", &picture, &|| false);
     assert_eq!(*fake.log.borrow(), ["save Long", "copy"]);
+}
+
+#[test]
+fn a_long_picture_that_cannot_be_copied_is_said_so() {
+    let fake = Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 2,
+        shows: None,
+        asked: 0,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    let kept = keep_long(&settings, &fake, "Long", &picture, &|| false);
+    assert_eq!(kept.saved.as_deref(), Some("/pictures/Long.png"));
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "save Long",
+            "copy",
+            "notify Screenshot not copied: Use Copy in the preview."
+        ]
+    );
 }
 
 #[test]
