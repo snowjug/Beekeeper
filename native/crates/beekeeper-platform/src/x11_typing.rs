@@ -13,7 +13,7 @@ use x11rb::protocol::xproto::{
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
-use crate::typing::TypingSystem;
+use crate::typing::{TypingSystem, press_each};
 
 const XK_RETURN: u32 = 0xff0d;
 const XK_TAB: u32 = 0xff09;
@@ -209,17 +209,17 @@ impl TypingSystem for X11Typing {
                 break;
             }
             thread::sleep(MAPPED);
-            let pressed = batch
-                .iter()
-                .zip(&spare)
-                .try_for_each(|((key, chars), &code)| {
-                    if key.is_some() {
-                        self.press(code)?;
-                        thread::sleep(BETWEEN);
-                    }
-                    typed += chars;
+            // The window or the microphone may change within a batch: asked again before every key.
+            let pressed = press_each(
+                batch,
+                go_on,
+                |at| {
+                    self.press(spare[at])?;
+                    thread::sleep(BETWEEN);
                     Some(())
-                });
+                },
+                &mut typed,
+            );
             thread::sleep(MAPPED);
             if pressed.is_none() {
                 break;

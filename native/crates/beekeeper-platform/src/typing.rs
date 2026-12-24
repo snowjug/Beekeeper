@@ -38,9 +38,50 @@ pub fn releases<E: Copy, K: PartialEq>(
         .collect()
 }
 
+/// Presses the keys of a batch one at a time (`press` gets a key's place in it), asking `go_on` before each: none once
+/// it says no or a press fails. The characters that were dealt with are added to `typed`.
+pub fn press_each<K>(
+    batch: &[(Option<K>, usize)],
+    go_on: &dyn Fn() -> bool,
+    mut press: impl FnMut(usize) -> Option<()>,
+    typed: &mut usize,
+) -> Option<()> {
+    for (at, (key, characters)) in batch.iter().enumerate() {
+        if key.is_some() {
+            if !go_on() {
+                return None;
+            }
+            press(at)?;
+        }
+        *typed += characters;
+    }
+    Some(())
+}
+
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
+
+    #[test]
+    fn nothing_more_of_a_batch_is_pressed_once_told_to_stop() {
+        let batch = [(Some('a'), 1), (None, 1), (Some('b'), 1), (Some('c'), 1)];
+        // The window changes after the first key.
+        let asked = Cell::new(0);
+        let go_on = || asked.replace(asked.get() + 1) == 0;
+        let (mut pressed, mut typed) = (Vec::new(), 0);
+        let done = press_each(
+            &batch,
+            &go_on,
+            |at| {
+                pressed.push(at);
+                Some(())
+            },
+            &mut typed,
+        );
+        assert_eq!((done, pressed, typed), (None, vec![0], 2));
+    }
 
     #[test]
     fn a_batch_taken_in_part_leaves_no_key_down() {
