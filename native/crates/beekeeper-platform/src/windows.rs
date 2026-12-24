@@ -37,7 +37,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     ShowWindow, WM_SYSCOMMAND,
 };
 
-use crate::process::{run, spawn};
+use crate::process::{run, spawn, stopped};
 use crate::typing::TypingSystem;
 use crate::{
     Front, SystemPlatform, apps, parse, powershell, screen, shortcut, windows_scroll,
@@ -96,14 +96,19 @@ pub(crate) fn open_file(path: &Path) -> bool {
 pub(crate) fn reveal(path: &Path) -> bool {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     // Explorer reads "/select," and the quoted path as they are written.
-    Command::new(PathBuf::from(root).join("explorer.exe"))
-        .raw_arg(format!("/select,\"{}\"", path.display()))
-        .spawn()
-        .is_ok()
+    !stopped()
+        && Command::new(PathBuf::from(root).join("explorer.exe"))
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn()
+            .is_ok()
 }
 
-/// Opens `target` as a double-click does, a program in `directory` when one is given; false when Windows refused.
+/// Opens `target` as a double-click does, a program in `directory` when one is given; false when Windows refused, and
+/// for a stopped request.
 fn shell_open(target: &str, directory: Option<&str>) -> bool {
+    if stopped() {
+        return false;
+    }
     let (verb, file) = (wide("open"), wide(target));
     let directory = directory.map(wide);
     // SAFETY: the strings end with a zero and live through the call; the other arguments may be null.
