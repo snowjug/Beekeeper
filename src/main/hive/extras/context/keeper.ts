@@ -49,6 +49,8 @@ function toKept(turn: ConversationTurn): KeptTurn | null {
     at: turn.at,
     commandId: turn.commandId,
     ...(weather === null ? {} : { weather }),
+    // Judged here, while the slots are there; a turn brought back without its words was judged before.
+    ...(turn.text === '' || keptFromModels(turn) ? { local: true } : {}),
   });
   return read.success ? read.data : null;
 }
@@ -72,7 +74,8 @@ function toTurn(kept: KeptTurn, row: HistoryEntry): ConversationTurn {
     // Words that look like a secret are left out of what a model is given, and so are those kept from models that come back without their command (which would keep them out).
     text:
       holdsSecret(row.text) ||
-      (cue === null && keptFromModels({ commandId: row.commandId, text: row.text }))
+      (cue === null &&
+        (kept.local === true || keptFromModels({ commandId: row.commandId, text: row.text })))
         ? ''
         : row.text,
     commandId: cue,

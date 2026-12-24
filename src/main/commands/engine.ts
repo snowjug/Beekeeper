@@ -3,7 +3,7 @@ import { silentLogger } from '@shared/logger';
 import type { Logger } from '@shared/logger';
 import { keepsSaid } from './lib/thisPc';
 import { normalizeInput, readExactly } from './text';
-import type { AnyCommandModule, ParseContext, ParsedIntent } from './types';
+import type { AnyCommandModule, NormalizedInput, ParseContext, ParsedIntent } from './types';
 
 export interface CommandEngineOptions {
   modules: readonly AnyCommandModule[];
@@ -20,6 +20,11 @@ export interface CommandEngine {
 }
 
 const SCORE_EPSILON = 1e-9;
+/** A score from which a command is sure of the words. */
+const SURE_SCORE = 0.9;
+/** Greetings before a request ("hey there, open chrome"), and "now" after it ("take a screenshot now"): read without them when no command is sure with them. */
+const GREETING = /^(?:(?:hey|hi|hello|yo|alright|all right)(?: there)?[\s,]+)+/;
+const NOW = /\s+now$/;
 
 function beats(
   candidate: { module: AnyCommandModule; score: number },
@@ -58,24 +63,39 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
       // A search of the user's own things on this PC is never taken by a command that sends words out of it.
       const local = ctx.keepWords === true || keepsSaid(input.raw);
 
-      const best = readExactly(ctx.heard === true, () => {
-        let found: { module: AnyCommandModule; score: number; slots: unknown } | null = null;
-        for (const module of answering === undefined ? modules : [answering]) {
-          if (local && module.sendsWords === true) continue;
-          try {
-            const match = module.match(input, ctx);
-            if (!match || !(match.score >= minScore)) continue;
-            const candidate = { module, score: Math.min(1, match.score), slots: match.slots };
-            if (found === null || beats(candidate, found)) found = candidate;
-          } catch (error) {
-            logger.warn(`Command "${module.id}" failed to match:`, failureForLog(error));
+      const read = (words: NormalizedInput) =>
+        readExactly(ctx.heard === true, () => {
+          let found: { module: AnyCommandModule; score: number; slots: unknown } | null = null;
+          for (const module of answering === undefined ? modules : [answering]) {
+            if (local && module.sendsWords === true) continue;
+            try {
+              const match = module.match(words, ctx);
+              if (!match || !(match.score >= minScore)) continue;
+              const candidate = { module, score: Math.min(1, match.score), slots: match.slots };
+              if (found === null || beats(candidate, found)) found = candidate;
+            } catch (error) {
+              logger.warn(`Command "${module.id}" failed to match:`, failureForLog(error));
+            }
           }
+          return found;
+        });
+      let best = read(input);
+      let used = input;
+      if (best === null || best.score < SURE_SCORE) {
+        // Without the greeting first, and without "now" only if that is not enough: a note said after a greeting keeps its "now".
+        const greeted = input.text.replace(GREETING, '');
+        for (const bare of [greeted, greeted.replace(NOW, '')]) {
+          if (bare === input.text || bare === '') continue;
+          const plain = { raw: input.raw, text: bare, tokens: bare.split(' ') };
+          const again = read(plain);
+          if (again === null || again.score < SURE_SCORE) continue;
+          [best, used] = [again, plain];
+          break;
         }
-        return found;
-      });
+      }
       return best === null
         ? null
-        : { command: best.module, slots: best.slots, score: best.score, input };
+        : { command: best.module, slots: best.slots, score: best.score, input: used };
     },
   };
 }

@@ -213,12 +213,14 @@ export function findAnsweredTime(
   day?: string,
   options?: ClockTimeOptions,
 ): number | null {
-  const tokens = day === undefined ? input.tokens : [...input.tokens, day];
+  // "make it seven"
+  const said = input.text.startsWith('make it ') ? input.tokens.slice(2) : input.tokens;
+  const tokens = day === undefined ? said : [...said, day];
   const found =
     findScheduleTime(tokens, now, options) ??
-    (input.tokens.length === 1 ? findScheduleTime(['at', ...tokens], now, options) : null);
+    (said.length === 1 ? findScheduleTime(['at', ...tokens], now, options) : null);
   if (found !== null) return found.at;
-  const ms = parseDuration(input.text);
+  const ms = parseDuration(said.join(' '));
   return ms !== null && ms > 0 ? now.getTime() + ms : null;
 }
 

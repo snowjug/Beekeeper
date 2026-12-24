@@ -524,7 +524,7 @@ const REGEX_HELP =
   /^\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me|meaning\s+of)\b(?=.*(?:\b(?:regex(?:p|es)?|regular\s+expressions?|patterns?|escapes?|escape\s+sequences?)\b|\\[dwsb][*+?{]))/;
 /** What such a question asks about, right after its first words ("explain \d, \s and \w", 'explain "\d+"'): these escapes are no paths, and nothing else of the words is left out. */
 const REGEX_SUBJECTS =
-  /^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)((?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+)(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)(?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+))*)/;
+  /^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:meaning|purpose|use)\s+of\s+(?:(?:the|a|this|that)\s+)?)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)((?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+)(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)(?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+))*)/;
 const SENTENCE_END = /((?<!\\)[.?!;]\s+)/;
 const EACH_ESCAPE = new RegExp(REGEX_ESCAPE, 'g');
 /** The words with the escapes that a question about patterns asks of left out: they are no paths there, as they are everywhere else ("read \x41" is a file). */
@@ -815,10 +815,15 @@ const NAMES_MINE = new RegExp(
 /** A folder's name between two separators of a path is a name, and asks nothing. */
 const FOLDER_NAMES = /(?<=[\\/])[^\\/"'()<>|?*:;]+(?=[\\/])/g;
 
-/** A literal that goes on to ask something of theirs ("…\x and email my documents to sam", "… your documents") is more than a path. */
+/**
+ * A literal that goes on to ask something of theirs ("…\x and email my documents to sam", "… and your documents") is more than a path: after an "and" comes something to do or a thing of
+ * theirs, and none of it is inside a folder's name ("…\You and Your Team\…", which ends in no space or dot).
+ */
 const JOINS_MINE = new RegExp(
-  String.raw`(?:\s(?:and|then|also|but|so)\s+|[;,?!]\s*|\s(?:${ACTS}|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+)*?(?:my|our|your)\b`,
+  String.raw`(?:\s(?:and|then|also|but|so)\s+(?:[\w'-]+\s+)+?|(?:[;,?!]\s*|\s(?:${ACTS}|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+)*?)(?:my|our|your)\b|\s(?:and|then|also|but|so)\s+(?:my|our|your)\s+${WORDS_BEFORE}(?:${OWN_NOUN}|${MEDIA}|${DRIVE}|stuff|things)\b`,
 );
+const WHOLE_FOLDERS = /(?<=[\\/])[^\\/"'()<>|?*:;]*[^\\/"'()<>|?*:;\s.](?=[\\/])/g;
+const joinsMine = (inside: string): boolean => JOINS_MINE.test(inside.replace(WHOLE_FOLDERS, 'x'));
 /** What a literal holds, without its quotes, its prefix and a label. */
 const insideOf = (literal: string): string =>
   literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
@@ -826,13 +831,13 @@ const insideOf = (literal: string): string =>
 const joinsARequest = (record: string): boolean =>
   [...record.matchAll(LITERALS)].some(([literal]) => {
     const inside = insideOf(literal);
-    return ROOTED.test(inside) && JOINS_MINE.test(inside);
+    return ROOTED.test(inside) && joinsMine(inside);
   });
 
 /** A literal that a program quotes as one rooted path and no more: its names are the disk's, whatever they say ("…\backup my notes"). */
 function isOnePath(literal: string): boolean {
   const inside = insideOf(literal);
-  return ROOTED.test(inside) && !JOINS_MINE.test(inside) && !runsOn(literal);
+  return ROOTED.test(inside) && !joinsMine(inside) && !runsOn(literal);
 }
 
 /** The words without what a program wrote, when what is said beside it only asks about it; else all of them (none for a question of how to run a script). */
