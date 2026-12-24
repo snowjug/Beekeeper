@@ -1,4 +1,5 @@
-import { levenshtein, similarity, typoBudget } from '../commands/text';
+import { BROWSERS, TERMINALS } from '@shared/hive/tools/clipboard/transfer';
+import { levenshtein, readsExactly, similarity, typoBudget } from '../commands/text';
 import { matchAliases, normalizeAppName, queryVariants, type AliasHit } from './appAliases';
 import { isRecord } from './guards';
 import type { RunningProcess } from './types';
@@ -58,6 +59,19 @@ const SAFE_PROCESS_NAME = /^[^|:]+$/;
 const MATCH_MIN_SCORE = 0.8;
 const SELECTION_SLACK = 0.05;
 const TITLE_SEPARATOR = /\s[-\u2013\u2014|]\s/;
+/** Signs that make a name another program's ("notepad++", "c#"): the words without them are no start of it. */
+const OTHER_PROGRAM_SIGNS = /\+\+|#/;
+
+/**
+ * Programs whose one process has the windows of many things (the tabs of shells and of web pages, folders), all of which
+ * a close ends: they are taken by their own names only, never by the title of one of those things.
+ */
+const HOLDS_MANY: ReadonlySet<string> = new Set([
+  ...TERMINALS,
+  ...BROWSERS,
+  'openconsole',
+  'explorer',
+]);
 
 export function isProtectedProcess(candidate: RunningProcess, selfPid: number): boolean {
   return candidate.pid === selfPid || PROTECTED_PROCESSES.has(candidate.name.toLowerCase());
@@ -77,8 +91,9 @@ export function parseWindowList(data: unknown): RunningProcess[] {
   return windows;
 }
 
+/** A name without its separators, and with the signs that make it another program kept: "notepad++" is not "notepad". */
 function compactName(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  return normalizeAppName(text).replaceAll(' ', '');
 }
 
 /** "New Tab - Google Chrome" -> "google chrome". */
@@ -93,7 +108,10 @@ function scoreWindow(
   hits: readonly AliasHit[],
 ): number {
   const image = compactName(window.name);
-  const tail = titleTail(window.title);
+  const program = window.name.toLowerCase();
+  // A request for a folder or a place never closes Explorer (see below): its title still says that one was meant.
+  const place = program === 'explorer' && hits.some(({ alias }) => alias.place === true);
+  const tail = HOLDS_MANY.has(program) && !place ? '' : titleTail(window.title);
   let best = 0;
 
   for (const { alias, exact } of hits) {
@@ -105,7 +123,8 @@ function scoreWindow(
   for (const variant of variants) {
     const query = variant.replaceAll(' ', '');
     if (query === image) best = Math.max(best, 1);
-    if (query.length >= 5 && image.startsWith(query)) best = Math.max(best, 0.88);
+    const shortened = !readsExactly() && !OTHER_PROGRAM_SIGNS.test(window.name);
+    if (shortened && query.length >= 5 && image.startsWith(query)) best = Math.max(best, 0.88);
     const budget = typoBudget(image.length);
     if (query.length >= 5 && budget > 0 && levenshtein(query, image, budget) <= budget) {
       best = Math.max(best, similarity(query, image));
@@ -133,7 +152,8 @@ export function matchProcesses(
 ): ProcessMatches {
   const variants = queryVariants(query);
   if (variants.length === 0) return { matches: [], protectedName: null };
-  const hits = matchAliases(variants);
+  // What was said aloud is matched to real names only ("crow" is no Chrome to close).
+  const hits = matchAliases(variants, !readsExactly());
 
   const scored = windows
     .map((window) => ({ window, score: scoreWindow(window, variants, hits) }))
@@ -144,9 +164,12 @@ export function matchProcesses(
   const selected = scored.filter((entry) => entry.score >= top - SELECTION_SLACK);
   const allowed = new Map<number, RunningProcess>();
   let blocked: RunningProcess | null = null;
+  // A folder or a place is a window of Explorer, and closing Explorer closes every folder that is open.
+  const place = hits.some(({ alias }) => alias.place === true);
   for (const { window } of selected) {
-    if (isProtectedProcess(window, selfPid)) blocked ??= window;
-    else if (!allowed.has(window.pid)) allowed.set(window.pid, window);
+    if (isProtectedProcess(window, selfPid) || (place && compactName(window.name) === 'explorer')) {
+      blocked ??= window;
+    } else if (!allowed.has(window.pid)) allowed.set(window.pid, window);
   }
   return {
     matches: [...allowed.values()],

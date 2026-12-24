@@ -19,23 +19,21 @@ import { readRenameWords, type RenameProblem, type RenameWords } from './renameW
 const HELP: Readonly<Record<RenameProblem, { title: string; detail: string }>> = {
   quotes: {
     title: 'A quote is not closed',
-    detail:
-      'Put the words that go into a name in double quotes, and close them, like "2026-". Nothing was changed.',
+    detail: 'Close the quotes, like "2026-". Nothing was changed.',
   },
   folder: {
     title: 'Which folder should I rename files in?',
-    detail:
-      'I rename the files of one of your folders (Documents, Downloads, Pictures or Desktop). For example: rename the files in my downloads folder: replace "IMG" with "Holiday". Nothing was changed.',
+    detail: 'For example: rename my files in Documents to lowercase. Nothing was changed.',
   },
   selection: {
     title: 'Which files should I rename?',
     detail:
-      'Say a kind of file (photos, documents, videos, music), an extension (pdf, jpg) or just files, and the folder. For example: rename my photos in my pictures folder to lowercase. Nothing was changed.',
+      'For example: rename my photos in my pictures folder to lowercase. Nothing was changed.',
   },
   steps: {
     title: 'What should I change in the names?',
     detail:
-      'For example: replace "IMG" with "Holiday"; add "2026-" at the start; add "_final" at the end; lowercase; title case; replace spaces with underscores; add the date; number them. Put the words that go into a name in double quotes, and say what to do after the folder: rename my files in my downloads folder: add "2026-" at the start. The ending of a name (.pdf) never changes. Nothing was changed.',
+      'For example: rename my files in downloads: add "2026-" at the start. The ending of a name (.pdf) never changes. Nothing was changed.',
   },
 };
 
@@ -82,7 +80,7 @@ export const renameFilesCommand = defineCommand<RenameWords>({
               tone: 'neutral',
               icon: 'info',
               title: 'I only looked at part of that folder',
-              detail: `Your ${words.folder} folder has more files than I look at in one go, and I found none to rename among those that I looked at. Say a kind or an extension of file (photos, pdf) to look at fewer.${left === '' ? '' : ` Left as they are: ${left}.`}`,
+              detail: `No file to rename among those I looked at; try a kind, like photos or pdf.${left === '' ? '' : ` Left as they are: ${left}.`}`,
             }),
           ],
           speech: 'I only looked at part of that folder.',

@@ -38,6 +38,7 @@ function setup(
     display: DISPLAY,
     originalPath: options.originalPath === undefined ? ORIGINAL : options.originalPath,
     editedPath: null,
+    scrollTarget: null,
     published: true,
   };
   if (record.originalPath) fs.files.set(record.originalPath.toLowerCase(), png);
@@ -312,7 +313,7 @@ describe('share', () => {
     expect(await actions.share('session-1', 'mail')).toEqual({
       ok: true,
       path: ORIGINAL,
-      message: 'Screenshot copied. Paste it into your e-mail.',
+      message: 'Copied: paste it into your e-mail.',
     });
     expect(share.copyFile).toHaveBeenCalledWith(ORIGINAL);
     expect(platform.openExternal).toHaveBeenCalledWith(MAIL_URL);

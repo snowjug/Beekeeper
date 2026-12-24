@@ -9,6 +9,8 @@ import { getBridge } from '@renderer/lib/bridge';
 import { BargeDetector, ReferenceRing } from '@renderer/lib/voice/barge';
 import { openMic } from '@renderer/lib/voice/mic';
 import '../styles/index.css';
+import '../styles/ring.css';
+import './bar.css';
 import { App } from './App';
 import { ControllerContext } from './context';
 import { AssistantController } from './controller';
@@ -62,6 +64,7 @@ const voice = createVoiceSystem({
   bridge,
   submit: (text, superseded) => controller.submit(text, 'voice', superseded),
   answer: (taskId, questionId, text) => controller.answerTask(taskId, questionId, text),
+  dismiss: () => controller.dismissUnheard(),
   // What a voice over an answer is told from the answer by (off unless Interrupt by talking is on, and then for a conversation only).
   barge: createBargeSupport(),
   live: liveConversation,
@@ -82,7 +85,7 @@ createRoot(container).render(
             onToggleListening={voice.toggleListening}
             onToggleConversation={voice.toggleConversation}
           />
-          <ToastHost className="fixed bottom-[104px] left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" />
+          <ToastHost className="fixed bottom-[112px] left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" />
         </ControllerContext.Provider>
       </MotionConfig>
     </ErrorBoundary>

@@ -1,0 +1,1187 @@
+{
+  "clips": {
+    "loud": {
+      "durationMs": 3000,
+      "voicedMs": 2000,
+      "peakRms": 0.2
+    },
+    "short": {
+      "durationMs": 500,
+      "voicedMs": 200,
+      "peakRms": 0.2
+    },
+    "faint": {
+      "durationMs": 3000,
+      "voicedMs": 2000,
+      "peakRms": 0.001
+    }
+  },
+  "text": [
+    [
+      "  hello   world  ",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world"
+    ],
+    [
+      "hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world"
+    ],
+    [
+      "Hello world.",
+      "Hello world.",
+      "Hello world.",
+      "Hello world.",
+      "Hello world.",
+      "Hello world."
+    ],
+    [
+      "​Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world"
+    ],
+    [
+      "hello\nworld",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world"
+    ],
+    [
+      "i think so",
+      "I think so",
+      "I think so",
+      "I think so",
+      "I think so",
+      "I think so"
+    ],
+    [
+      "iPhone is great",
+      "iPhone is great",
+      "iPhone is great",
+      "iPhone is great",
+      "iPhone is great",
+      "iPhone is great"
+    ],
+    [
+      "github.com is down",
+      "github.com is down",
+      "github.com is down",
+      "github.com is down",
+      "github.com is down",
+      "github.com is down"
+    ],
+    [
+      "hello@example.com works",
+      "hello@example.com works",
+      "hello@example.com works",
+      "hello@example.com works",
+      "hello@example.com works",
+      "hello@example.com works"
+    ],
+    [
+      "e.g. this one",
+      "e.g. this one",
+      "e.g. this one",
+      "e.g. this one",
+      "e.g. this one",
+      "e.g. this one"
+    ],
+    [
+      "3 apples",
+      "3 apples",
+      "3 apples",
+      "3 apples",
+      "3 apples",
+      "3 apples"
+    ],
+    [
+      "\"hello there\" she said",
+      "\"Hello there\" she said",
+      "\"Hello there\" she said",
+      "\"Hello there\" she said",
+      "\"Hello there\" she said",
+      "\"Hello there\" she said"
+    ],
+    [
+      "¿que? ßtraße",
+      "¿Que? ßtraße",
+      "¿Que? ßtraße",
+      "¿Que? ßtraße",
+      "¿Que? ßtraße",
+      "¿Que? ßtraße"
+    ],
+    [
+      "éclair is good",
+      "Éclair is good",
+      "Éclair is good",
+      "Éclair is good",
+      "Éclair is good",
+      "Éclair is good"
+    ],
+    [
+      "a path C:\\x and under_score",
+      "A path C:\\x and under_score",
+      "A path C:\\x and under_score",
+      "A path C:\\x and under_score",
+      "A path C:\\x and under_score",
+      "A path C:\\x and under_score"
+    ],
+    [
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "   ",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "Um, hello there",
+      "Hello there",
+      "Hello there",
+      "Hello there",
+      "Hello there",
+      "Hello there"
+    ],
+    [
+      "I think, um, that works",
+      "I think, that works",
+      "I think, that works",
+      "I think, that works",
+      "I think, that works",
+      "I think, that works"
+    ],
+    [
+      "uh hello",
+      "Hello",
+      "Hello",
+      "Hello",
+      "Hello",
+      "Hello"
+    ],
+    [
+      "Hello uhh world",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world",
+      "Hello world"
+    ],
+    [
+      "Hmm, let me think",
+      "Let me think",
+      "Let me think",
+      "Let me think",
+      "Let me think",
+      "Let me think"
+    ],
+    [
+      "erm I was saying",
+      "I was saying",
+      "I was saying",
+      "I was saying",
+      "I was saying",
+      "I was saying"
+    ],
+    [
+      "This is umm good",
+      "This is good",
+      "This is good",
+      "This is good",
+      "This is good",
+      "This is good"
+    ],
+    [
+      "We went to the UM campus",
+      "We went to the UM campus",
+      "We went to the UM campus",
+      "We went to the UM campus",
+      "We went to the UM campus",
+      "We went to the UM campus"
+    ],
+    [
+      "UH is a university",
+      "UH is a university",
+      "UH is a university",
+      "UH is a university",
+      "UH is a university",
+      "UH is a university"
+    ],
+    [
+      "uh-huh, sure",
+      "Uh-huh, sure",
+      "Uh-huh, sure",
+      "Uh-huh, sure",
+      "Uh-huh, sure",
+      "Uh-huh, sure"
+    ],
+    [
+      "um's the word",
+      "Um's the word",
+      "Um's the word",
+      "Um's the word",
+      "Um's the word",
+      "Um's the word"
+    ],
+    [
+      "humble hummus",
+      "Humble hummus",
+      "Humble hummus",
+      "Humble hummus",
+      "Humble hummus",
+      "Humble hummus"
+    ],
+    [
+      "He would err on the side of caution",
+      "He would err on the side of caution",
+      "He would err on the side of caution",
+      "He would err on the side of caution",
+      "He would err on the side of caution",
+      "He would err on the side of caution"
+    ],
+    [
+      "um",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "Um, uh, hmm.",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "अं मैं घर जा रहा हूँ",
+      "मैं घर जा रहा हूँ",
+      "मैं घर जा रहा हूँ",
+      "मैं घर जा रहा हूँ",
+      "मैं घर जा रहा हूँ",
+      "मैं घर जा रहा हूँ"
+    ],
+    [
+      "मैं उम कल आऊँगा",
+      "मैं कल आऊँगा",
+      "मैं कल आऊँगा",
+      "मैं कल आऊँगा",
+      "मैं कल आऊँगा",
+      "मैं कल आऊँगा"
+    ],
+    [
+      "हम्म ठीक है",
+      "ठीक है",
+      "ठीक है",
+      "ठीक है",
+      "ठीक है",
+      "ठीक है"
+    ],
+    [
+      "अंदर आओ",
+      "अंदर आओ",
+      "अंदर आओ",
+      "अंदर आओ",
+      "अंदर आओ",
+      "अंदर आओ"
+    ],
+    [
+      "उम्र क्या है",
+      "उम्र क्या है",
+      "उम्र क्या है",
+      "उम्र क्या है",
+      "उम्र क्या है",
+      "उम्र क्या है"
+    ],
+    [
+      "हम सब यहाँ हैं",
+      "हम सब यहाँ हैं",
+      "हम सब यहाँ हैं",
+      "हम सब यहाँ हैं",
+      "हम सब यहाँ हैं",
+      "हम सब यहाँ हैं"
+    ],
+    [
+      "Thank you.",
+      "Thank you.",
+      "Thank you.",
+      "Thank you.",
+      "",
+      ""
+    ],
+    [
+      "Thanks for watching!",
+      "Thanks for watching!",
+      "Thanks for watching!",
+      "Thanks for watching!",
+      "",
+      ""
+    ],
+    [
+      "you",
+      "You",
+      "You",
+      "You",
+      "",
+      ""
+    ],
+    [
+      "Bye.",
+      "Bye.",
+      "Bye.",
+      "Bye.",
+      "",
+      ""
+    ],
+    [
+      "Thank you. Thank you.",
+      "Thank you. Thank you.",
+      "Thank you. Thank you.",
+      "Thank you. Thank you.",
+      "",
+      ""
+    ],
+    [
+      "Thank you for watching, please subscribe",
+      "Thank you for watching, please subscribe",
+      "Thank you for watching, please subscribe",
+      "Thank you for watching, please subscribe",
+      "",
+      ""
+    ],
+    [
+      "धन्यवाद",
+      "धन्यवाद",
+      "धन्यवाद",
+      "धन्यवाद",
+      "",
+      ""
+    ],
+    [
+      "शुक्रिया।",
+      "शुक्रिया।",
+      "शुक्रिया।",
+      "शुक्रिया।",
+      "",
+      ""
+    ],
+    [
+      "थैंक यू",
+      "थैंक यू",
+      "थैंक यू",
+      "थैंक यू",
+      "",
+      ""
+    ],
+    [
+      "okay",
+      "Okay",
+      "Okay",
+      "Okay",
+      "",
+      ""
+    ],
+    [
+      "Thank you for the gift",
+      "Thank you for the gift",
+      "Thank you for the gift",
+      "Thank you for the gift",
+      "Thank you for the gift",
+      "Thank you for the gift"
+    ],
+    [
+      "Bye for now my friend",
+      "Bye for now my friend",
+      "Bye for now my friend",
+      "Bye for now my friend",
+      "Bye for now my friend",
+      "Bye for now my friend"
+    ],
+    [
+      ".",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "...",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "[Music]",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "(applause)",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "*laughs*",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "♪♪",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "♫ la la",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "[BLANK_AUDIO]",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "[Music] [Applause]",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "[Music] and words",
+      "[Music] and words",
+      "[Music] and words",
+      "[Music] and words",
+      "[Music] and words",
+      "[Music] and words"
+    ],
+    [
+      "Subtitles by the Amara.org community",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "Subtitled by Jane",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "Transcribed by volunteers",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "Captions provided by someone",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "सबटाइटल्स बाय विभा",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "(555) 123-4567",
+      "(555) 123-4567",
+      "(555) 123-4567",
+      "(555) 123-4567",
+      "(555) 123-4567",
+      "(555) 123-4567"
+    ],
+    [
+      "hello comma how are you",
+      "Hello, how are you",
+      "Hello comma how are you",
+      "Hello, how are you",
+      "Hello, how are you",
+      "Hello, how are you"
+    ],
+    [
+      "hello comma how are you question mark",
+      "Hello, how are you?",
+      "Hello comma how are you question mark",
+      "Hello, how are you?",
+      "Hello, how are you?",
+      "Hello, how are you?"
+    ],
+    [
+      "Hello, comma, how are you? Question mark.",
+      "Hello, how are you?",
+      "Hello, comma, how are you? Question mark.",
+      "Hello, how are you?",
+      "Hello, how are you?",
+      "Hello, how are you?"
+    ],
+    [
+      "I am fine full stop",
+      "I am fine.",
+      "I am fine full stop",
+      "I am fine.",
+      "I am fine.",
+      "I am fine."
+    ],
+    [
+      "I am fine period",
+      "I am fine.",
+      "I am fine period",
+      "I am fine.",
+      "I am fine.",
+      "I am fine."
+    ],
+    [
+      "wow exclamation mark",
+      "Wow!",
+      "Wow exclamation mark",
+      "Wow!",
+      "Wow!",
+      "Wow!"
+    ],
+    [
+      "wow exclamation point",
+      "Wow!",
+      "Wow exclamation point",
+      "Wow!",
+      "Wow!",
+      "Wow!"
+    ],
+    [
+      "dear john colon",
+      "Dear john:",
+      "Dear john colon",
+      "Dear john:",
+      "Dear john:",
+      "Dear john:"
+    ],
+    [
+      "first semicolon second",
+      "First; second",
+      "First semicolon second",
+      "First; second",
+      "First; second",
+      "First; second"
+    ],
+    [
+      "first semi colon second",
+      "First; second",
+      "First semi colon second",
+      "First; second",
+      "First; second",
+      "First; second"
+    ],
+    [
+      "well hyphen known",
+      "Well-known",
+      "Well hyphen known",
+      "Well-known",
+      "Well-known",
+      "Well-known"
+    ],
+    [
+      "wait dash what",
+      "Wait - what",
+      "Wait dash what",
+      "Wait - what",
+      "Wait - what",
+      "Wait - what"
+    ],
+    [
+      "see open bracket attached close bracket now",
+      "See (attached) now",
+      "See open bracket attached close bracket now",
+      "See (attached) now",
+      "See (attached) now",
+      "See (attached) now"
+    ],
+    [
+      "see open parenthesis attached close parenthesis",
+      "See (attached)",
+      "See open parenthesis attached close parenthesis",
+      "See (attached)",
+      "See (attached)",
+      "See (attached)"
+    ],
+    [
+      "he said open quote go home close quote",
+      "He said \"go home\"",
+      "He said open quote go home close quote",
+      "He said \"go home\"",
+      "He said \"go home\"",
+      "He said \"go home\""
+    ],
+    [
+      "open quote hello close quote",
+      "\"Hello\"",
+      "Open quote hello close quote",
+      "\"Hello\"",
+      "\"Hello\"",
+      "\"Hello\""
+    ],
+    [
+      "begin quote x end quote",
+      "\"X\"",
+      "Begin quote x end quote",
+      "\"X\"",
+      "\"X\"",
+      "\"X\""
+    ],
+    [
+      "line one new line line two",
+      "Line one\nLine two",
+      "Line one new line line two",
+      "Line one\nLine two",
+      "Line one\nLine two",
+      "Line one\nLine two"
+    ],
+    [
+      "paragraph one new paragraph paragraph two",
+      "Paragraph one\n\nParagraph two",
+      "Paragraph one new paragraph paragraph two",
+      "Paragraph one\n\nParagraph two",
+      "Paragraph one\n\nParagraph two",
+      "Paragraph one\n\nParagraph two"
+    ],
+    [
+      "paragraph one next paragraph paragraph two",
+      "Paragraph one\n\nParagraph two",
+      "Paragraph one next paragraph paragraph two",
+      "Paragraph one\n\nParagraph two",
+      "Paragraph one\n\nParagraph two",
+      "Paragraph one\n\nParagraph two"
+    ],
+    [
+      "next paragraph hello",
+      "\n\nHello",
+      "Next paragraph hello",
+      "\n\nHello",
+      "\n\nHello",
+      "\n\nHello"
+    ],
+    [
+      "one newline two",
+      "One\nTwo",
+      "One newline two",
+      "One\nTwo",
+      "One\nTwo",
+      "One\nTwo"
+    ],
+    [
+      "Hello new line.",
+      "Hello\n",
+      "Hello new line.",
+      "Hello\n",
+      "Hello\n",
+      "Hello\n"
+    ],
+    [
+      "i am done full stop how are you question mark",
+      "I am done. How are you?",
+      "I am done full stop how are you question mark",
+      "I am done. How are you?",
+      "I am done. How are you?",
+      "I am done. How are you?"
+    ],
+    [
+      "thanks comma bob",
+      "Thanks, bob",
+      "Thanks comma bob",
+      "Thanks, bob",
+      "Thanks, bob",
+      "Thanks, bob"
+    ],
+    [
+      "Hello COMMA world",
+      "Hello, world",
+      "Hello COMMA world",
+      "Hello, world",
+      "Hello, world",
+      "Hello, world"
+    ],
+    [
+      "Hello comma.",
+      "Hello,",
+      "Hello comma.",
+      "Hello,",
+      "Hello,",
+      "Hello,"
+    ],
+    [
+      "hello comma comma world",
+      "Hello, world",
+      "Hello comma comma world",
+      "Hello, world",
+      "Hello, world",
+      "Hello, world"
+    ],
+    [
+      "done full-stop",
+      "Done.",
+      "Done full-stop",
+      "Done.",
+      "Done.",
+      "Done."
+    ],
+    [
+      "done fullstop",
+      "Done.",
+      "Done fullstop",
+      "Done.",
+      "Done.",
+      "Done."
+    ],
+    [
+      "really question-mark",
+      "Really?",
+      "Really question-mark",
+      "Really?",
+      "Really?",
+      "Really?"
+    ],
+    [
+      "full, stop",
+      "Full, stop",
+      "Full, stop",
+      "Full, stop",
+      "Full, stop",
+      "Full, stop"
+    ],
+    [
+      "comma",
+      ",",
+      "Comma",
+      ",",
+      ",",
+      ","
+    ],
+    [
+      "period",
+      ".",
+      "Period",
+      ".",
+      ".",
+      "."
+    ],
+    [
+      "um hello comma uh how are you question mark",
+      "Hello, how are you?",
+      "Hello comma how are you question mark",
+      "Hello, how are you?",
+      "Hello, how are you?",
+      "Hello, how are you?"
+    ],
+    [
+      "She said, open quote hi close quote.",
+      "She said, \"hi\".",
+      "She said, open quote hi close quote.",
+      "She said, \"hi\".",
+      "She said, \"hi\".",
+      "She said, \"hi\"."
+    ],
+    [
+      "He said open quote go close quote, and left.",
+      "He said \"go\", and left.",
+      "He said open quote go close quote, and left.",
+      "He said \"go\", and left.",
+      "He said \"go\", and left.",
+      "He said \"go\", and left."
+    ],
+    [
+      "Um. Uh. Hello.",
+      "Hello.",
+      "Hello.",
+      "Hello.",
+      "Hello.",
+      "Hello."
+    ],
+    [
+      "I think. Um. That works.",
+      "I think. That works.",
+      "I think. That works.",
+      "I think. That works.",
+      "I think. That works.",
+      "I think. That works."
+    ],
+    [
+      "Wait... um... what",
+      "Wait... what",
+      "Wait... what",
+      "Wait... what",
+      "Wait... what",
+      "Wait... what"
+    ],
+    [
+      "the comma is a punctuation mark",
+      "The comma is a punctuation mark",
+      "The comma is a punctuation mark",
+      "The comma is a punctuation mark",
+      "The comma is a punctuation mark",
+      "The comma is a punctuation mark"
+    ],
+    [
+      "I came to a full stop",
+      "I came to a full stop",
+      "I came to a full stop",
+      "I came to a full stop",
+      "I came to a full stop",
+      "I came to a full stop"
+    ],
+    [
+      "delete that comma please",
+      "Delete that comma please",
+      "Delete that comma please",
+      "Delete that comma please",
+      "Delete that comma please",
+      "Delete that comma please"
+    ],
+    [
+      "my question mark key is broken",
+      "My question mark key is broken",
+      "My question mark key is broken",
+      "My question mark key is broken",
+      "My question mark key is broken",
+      "My question mark key is broken"
+    ],
+    [
+      "literal comma",
+      "Comma",
+      "Literal comma",
+      "Comma",
+      "Comma",
+      "Comma"
+    ],
+    [
+      "type the word literal full stop",
+      "Type the word full stop",
+      "Type the word literal full stop",
+      "Type the word full stop",
+      "Type the word full stop",
+      "Type the word full stop"
+    ],
+    [
+      "literal, comma",
+      "Literal,",
+      "Literal, comma",
+      "Literal,",
+      "Literal,",
+      "Literal,"
+    ],
+    [
+      "literal words",
+      "Literal words",
+      "Literal words",
+      "Literal words",
+      "Literal words",
+      "Literal words"
+    ],
+    [
+      "a period of time",
+      "A period of time",
+      "A period of time",
+      "A period of time",
+      "A period of time",
+      "A period of time"
+    ],
+    [
+      "the, comma",
+      "The,",
+      "The, comma",
+      "The,",
+      "The,",
+      "The,"
+    ],
+    [
+      "नमस्ते कॉमा आप कैसे हैं",
+      "नमस्ते, आप कैसे हैं",
+      "नमस्ते कॉमा आप कैसे हैं",
+      "नमस्ते, आप कैसे हैं",
+      "नमस्ते, आप कैसे हैं",
+      "नमस्ते, आप कैसे हैं"
+    ],
+    [
+      "आप कैसे हैं प्रश्न चिह्न",
+      "आप कैसे हैं?",
+      "आप कैसे हैं प्रश्न चिह्न",
+      "आप कैसे हैं?",
+      "आप कैसे हैं?",
+      "आप कैसे हैं?"
+    ],
+    [
+      "आप कैसे हैं प्रश्नचिह्न",
+      "आप कैसे हैं?",
+      "आप कैसे हैं प्रश्नचिह्न",
+      "आप कैसे हैं?",
+      "आप कैसे हैं?",
+      "आप कैसे हैं?"
+    ],
+    [
+      "मैं ठीक हूँ पूर्ण विराम",
+      "मैं ठीक हूँ।",
+      "मैं ठीक हूँ पूर्ण विराम",
+      "मैं ठीक हूँ।",
+      "मैं ठीक हूँ।",
+      "मैं ठीक हूँ।"
+    ],
+    [
+      "मैं ठीक हूँ फुल स्टॉप",
+      "मैं ठीक हूँ।",
+      "मैं ठीक हूँ फुल स्टॉप",
+      "मैं ठीक हूँ।",
+      "मैं ठीक हूँ।",
+      "मैं ठीक हूँ।"
+    ],
+    [
+      "वाह विस्मयादिबोधक चिह्न",
+      "वाह!",
+      "वाह विस्मयादिबोधक चिह्न",
+      "वाह!",
+      "वाह!",
+      "वाह!"
+    ],
+    [
+      "पहली पंक्ति नई लाइन दूसरी",
+      "पहली पंक्ति\nदूसरी",
+      "पहली पंक्ति नई लाइन दूसरी",
+      "पहली पंक्ति\nदूसरी",
+      "पहली पंक्ति\nदूसरी",
+      "पहली पंक्ति\nदूसरी"
+    ],
+    [
+      "नया पैराग्राफ नमस्ते",
+      "\n\nनमस्ते",
+      "नया पैराग्राफ नमस्ते",
+      "\n\nनमस्ते",
+      "\n\nनमस्ते",
+      "\n\nनमस्ते"
+    ],
+    [
+      "यह कोलन वह सेमी कोलन तीन",
+      "यह: वह; तीन",
+      "यह कोलन वह सेमी कोलन तीन",
+      "यह: वह; तीन",
+      "यह: वह; तीन",
+      "यह: वह; तीन"
+    ],
+    [
+      "अच्छा हाइफ़न बुरा डैश ठीक",
+      "अच्छा-बुरा - ठीक",
+      "अच्छा हाइफ़न बुरा डैश ठीक",
+      "अच्छा-बुरा - ठीक",
+      "अच्छा-बुरा - ठीक",
+      "अच्छा-बुरा - ठीक"
+    ],
+    [
+      "mixed पूर्ण विराम",
+      "Mixed.",
+      "Mixed पूर्ण विराम",
+      "Mixed.",
+      "Mixed.",
+      "Mixed."
+    ],
+    [
+      "hello पूर्ण विराम",
+      "Hello.",
+      "Hello पूर्ण विराम",
+      "Hello.",
+      "Hello.",
+      "Hello."
+    ],
+    [
+      "full stop",
+      ".",
+      "Full stop",
+      ".",
+      ".",
+      "."
+    ],
+    [
+      "पूर्ण विराम",
+      "।",
+      "पूर्ण विराम",
+      "।",
+      "।",
+      "।"
+    ],
+    [
+      "काफ़ी कॉमा the कॉमा",
+      "काफ़ी, the कॉमा",
+      "काफ़ी कॉमा the कॉमा",
+      "काफ़ी, the कॉमा",
+      "काफ़ी, the कॉमा",
+      "काफ़ी, the कॉमा"
+    ],
+    [
+      "1 comma 2 comma 3",
+      "1, 2, 3",
+      "1 comma 2 comma 3",
+      "1, 2, 3",
+      "1, 2, 3",
+      "1, 2, 3"
+    ],
+    [
+      "is it done question mark yes full stop new line great exclamation mark",
+      "Is it done? Yes.\nGreat!",
+      "Is it done question mark yes full stop new line great exclamation mark",
+      "Is it done? Yes.\nGreat!",
+      "Is it done? Yes.\nGreat!",
+      "Is it done? Yes.\nGreat!"
+    ],
+    [
+      "Okay , so ,. . yes",
+      "Okay, so. yes",
+      "Okay, so. yes",
+      "Okay, so. yes",
+      "Okay, so. yes",
+      "Okay, so. yes"
+    ],
+    [
+      "a .. b ... c , . d",
+      "A. b... c. d",
+      "A. b... c. d",
+      "A. b... c. d",
+      "A. b... c. d",
+      "A. b... c. d"
+    ]
+  ],
+  "audio": [
+    {
+      "stretches": [],
+      "facts": {
+        "durationMs": 0,
+        "voicedMs": 0,
+        "peakRms": 0
+      }
+    },
+    {
+      "stretches": [
+        [
+          1,
+          0
+        ]
+      ],
+      "facts": {
+        "durationMs": 1000,
+        "voicedMs": 0,
+        "peakRms": 0
+      }
+    },
+    {
+      "stretches": [
+        [
+          1,
+          0.002
+        ],
+        [
+          0.6,
+          0.2
+        ],
+        [
+          0.3,
+          0.002
+        ],
+        [
+          0.4,
+          0.05
+        ]
+      ],
+      "facts": {
+        "durationMs": 2300,
+        "voicedMs": 1000,
+        "peakRms": 0.2000000029802318
+      }
+    },
+    {
+      "stretches": [
+        [
+          0.5,
+          0.008
+        ],
+        [
+          0.5,
+          0.02
+        ],
+        [
+          0.5,
+          0.03
+        ],
+        [
+          0.005,
+          0.5
+        ]
+      ],
+      "facts": {
+        "durationMs": 1505,
+        "voicedMs": 520,
+        "peakRms": 0.5
+      }
+    },
+    {
+      "stretches": [
+        [
+          0.03,
+          0.1
+        ]
+      ],
+      "facts": {
+        "durationMs": 30,
+        "voicedMs": 0,
+        "peakRms": 0.10000000149011593
+      }
+    }
+  ]
+}

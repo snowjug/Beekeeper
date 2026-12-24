@@ -25,7 +25,13 @@ beforeEach(() => {
 });
 
 const OFFER = { id: 'offer-1', kind: 'preferences' } as const;
-const CHIP = "What's the weather?";
+
+/** The idle bar with nothing pointed out, once what was asked has been answered: the pill, and no card above it. */
+async function plain(): Promise<void> {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(screen.getByRole('textbox', { name: 'Ask Beekeeper' })).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+}
 
 /** The whole bar, open and idle, with the three channels of the pointing out answered as `handlers` say. */
 async function openBar(handlers: Record<string, Handler> = {}) {
@@ -59,17 +65,16 @@ const card = () =>
   screen.findByRole('region', { name: SUGGESTION_WORDS.region }, { timeout: 10_000 });
 
 describe('the card in the bar that points out that something was noticed about apps (ME-14)', () => {
-  it('shows the chips as always, and asks once, when there is nothing to point out', async () => {
+  it('shows only the pill, and asks once, when there is nothing to point out', async () => {
     const { fake, off } = await openBar();
-    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
     await waitFor(() => expect(fake.inputsOf('suggestions:next')).toHaveLength(1));
-    expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+    await plain();
     expect(fake.inputsOf('suggestions:shown')).toEqual([]);
     expect(fake.inputsOf('suggestions:answer')).toEqual([]);
     off();
   });
 
-  it('draws the card in place of the chips, with fixed words and no name, once the main process has kept that it was drawn', async () => {
+  it('draws the card, with fixed words and no name, once the main process has kept that it was drawn', async () => {
     const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
     const shown = await card();
     expect(within(shown).getByText(SUGGESTION_WORDS.title)).toBeInTheDocument();
@@ -79,7 +84,6 @@ describe('the card in the bar that points out that something was noticed about a
         .getAllByRole('button')
         .map((one) => one.textContent),
     ).toEqual(['Look at it', 'Not now', 'Not again']);
-    expect(screen.queryByRole('button', { name: CHIP })).toBeNull();
     // It was asked for, then said to be drawn, in that order, and the answer to the second is what lets it stay.
     expect(fake.sent().map((call) => call.channel)).toContain('suggestions:next');
     const order = fake
@@ -106,25 +110,23 @@ describe('the card in the bar that points out that something was noticed about a
     off();
   });
 
-  it('draws nothing, and leaves the chips, when the main process says that it did not keep that the card was drawn', async () => {
+  it('draws nothing when the main process says that it did not keep that the card was drawn', async () => {
     const { fake, off } = await openBar({
       'suggestions:next': () => OFFER,
       'suggestions:shown': () => ({ ok: false, reason: 'stale' }),
     });
-    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
     await waitFor(() => expect(fake.inputsOf('suggestions:shown')).toHaveLength(1));
-    expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+    await plain();
     off();
   });
 
-  it('shows the chips as always when the main process cannot be asked, or cannot be told', async () => {
+  it('shows only the pill when the main process cannot be asked, or cannot be told', async () => {
     const asked = await openBar({
       'suggestions:next': () => {
         throw new Error('not ready');
       },
     });
-    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+    await plain();
     asked.off();
   });
 
@@ -140,10 +142,10 @@ describe('the card in the bar that points out that something was noticed about a
     expect(await controller.suggestionOffer()).toEqual(expected);
   });
 
-  it('shows the chips as always when what is answered is no offer', async () => {
+  it('shows only the pill when what is answered is no offer', async () => {
     const { fake, off } = await openBar({ 'suggestions:next': () => undefined });
-    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
     await waitFor(() => expect(fake.inputsOf('suggestions:next')).toHaveLength(1));
+    await plain();
     expect(fake.inputsOf('suggestions:shown')).toEqual([]);
     off();
   });
@@ -152,21 +154,17 @@ describe('the card in the bar that points out that something was noticed about a
     ['Look at it', 'accept'],
     ['Not now', 'later'],
     ['Not again', 'never'],
-  ] as const)(
-    'says what %s was, takes the card away and puts the chips back',
-    async (label, answer) => {
-      const user = userEvent.setup();
-      const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
-      const shown = await card();
-      await user.click(within(shown).getByRole('button', { name: label }));
-      await waitFor(() =>
-        expect(fake.inputsOf('suggestions:answer')).toEqual([{ id: 'offer-1', answer }]),
-      );
-      expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
-      expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
-      off();
-    },
-  );
+  ] as const)('says what %s was, and takes the card away', async (label, answer) => {
+    const user = userEvent.setup();
+    const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
+    const shown = await card();
+    await user.click(within(shown).getByRole('button', { name: label }));
+    await waitFor(() =>
+      expect(fake.inputsOf('suggestions:answer')).toEqual([{ id: 'offer-1', answer }]),
+    );
+    await plain();
+    off();
+  });
 
   it('does not draw the card for a bar that has left the idle view while it was asked: nothing is said to have been drawn', async () => {
     const user = userEvent.setup();
@@ -180,9 +178,8 @@ describe('the card in the bar that points out that something was noticed about a
         return OFFER;
       },
     });
-    // The user types before the main process has answered: the chips go, and so does the idle view.
+    // The user types before the main process has answered: the idle view goes.
     await user.type(screen.getByRole('textbox'), 'hello');
-    expect(screen.queryByRole('button', { name: CHIP })).toBeNull();
     release();
     await act(async () => {
       await Promise.resolve();
@@ -225,7 +222,7 @@ describe('the card in the bar that points out that something was noticed about a
     off();
   });
 
-  it('takes the card away when a private session begins, leaves the chips, and answers nothing: a card that was drawn before the session is not the user’s to answer in it (c-sec 010246 F2)', async () => {
+  it('takes the card away when a private session begins, and answers nothing: a card that was drawn before the session is not the user’s to answer in it (c-sec 010246 F2)', async () => {
     const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
     await card();
 
@@ -234,7 +231,6 @@ describe('the card in the bar that points out that something was noticed about a
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull(),
     );
-    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
     expect(fake.inputsOf('suggestions:answer')).toEqual([]);
     off();
   });
@@ -266,7 +262,6 @@ describe('the card in the bar that points out that something was noticed about a
       });
 
       expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
-      expect(screen.getByRole('button', { name: CHIP })).toBeInTheDocument();
       expect(fake.inputsOf('suggestions:answer')).toEqual([]);
       off();
     },
@@ -287,7 +282,6 @@ describe('the card in the bar that points out that something was noticed about a
       await waitFor(() =>
         expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull(),
       );
-      expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
       expect(fake.inputsOf('suggestions:answer')).toEqual([]);
       off();
     },
@@ -306,7 +300,6 @@ describe('the card in the bar that points out that something was noticed about a
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull(),
     );
-    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
     expect(fake.inputsOf('suggestions:answer')).toEqual([]);
     off();
   });
@@ -328,7 +321,6 @@ describe('the card in the bar that points out that something was noticed about a
       });
 
       expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
-      expect(screen.getByRole('button', { name: CHIP })).toBeInTheDocument();
       expect(fake.inputsOf('suggestions:answer')).toEqual([]);
       off();
     },
@@ -378,7 +370,6 @@ describe('the card in the bar that points out that something was noticed about a
       });
 
       expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
-      expect(screen.getByRole('button', { name: CHIP })).toBeInTheDocument();
       off();
     },
   );

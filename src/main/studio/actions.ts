@@ -132,7 +132,7 @@ export class StudioActions {
                 'No e-mail app could be opened. The screenshot is copied: paste it where you need it.',
             };
           }
-          return { ok: true, path, message: 'Screenshot copied. Paste it into your e-mail.' };
+          return { ok: true, path, message: 'Copied: paste it into your e-mail.' };
       }
     });
   }
@@ -165,7 +165,7 @@ export class StudioActions {
         if (paths.length === 0) {
           return {
             ok: false,
-            message: 'This screenshot was not saved, so there is nothing to delete.',
+            message: 'Not saved, so there is nothing to delete.',
           };
         }
         for (const path of paths) {

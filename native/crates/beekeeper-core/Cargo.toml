@@ -1,0 +1,22 @@
+[package]
+name = "beekeeper-core"
+description = "Beekeeper's logic without an operating system or a window: ported from the TypeScript of the Electron app, with its tests."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
+fancy-regex = "0.22"
+icu_normalizer.workspace = true
+icu_properties.workspace = true
+regex-lite = "0.1"
+serde.workspace = true
+serde_json.workspace = true
+url = "2"
+
+[lints]
+workspace = true

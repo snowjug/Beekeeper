@@ -136,6 +136,8 @@ export interface ScreenshotResult {
   path: string;
   width: number;
   height: number;
+  /** The display that it was taken of, when it is told. */
+  display?: number;
 }
 
 /**
@@ -146,7 +148,20 @@ export interface ScreenshotResult {
  */
 export type LastLook = (changedAlready: boolean) => void;
 
+/** What can be asked of what plays. */
+export type MediaAction = 'play' | 'pause' | 'stop' | 'next' | 'previous';
+
+/** What came of it: done, nothing there to play or pause, or the player did not take it. */
+export type MediaOutcome = 'done' | 'nothing' | 'refused';
+
 export interface SystemApi {
+  // --- media ------------------------------------------------------------------
+  /**
+   * Plays, pauses, stops or skips what has the media session of Windows. Stop, next and previous are keys, which tell
+   * nothing: they are done once they are pressed.
+   */
+  controlMedia(action: MediaAction, signal?: AbortSignal): Promise<MediaOutcome>;
+
   // --- apps -----------------------------------------------------------------
   /**
    * Fuzzy-matches installed apps (Start Menu shortcuts, UWP apps) plus built-in aliases. Best first. `indexedOnly` answers from what is listed by now, without waiting for the packaged
@@ -172,8 +187,8 @@ export interface SystemApi {
   /**
    * The running processes that `closeApp(query)` would close, found as it finds them (the same windows and the same
    * choice) and closing nothing. A task is held to the rules for these programs, and not for the name that was said: a
-   * name that comes close to a password manager, or that ends the title of a window of a shell, is a request to close
-   * that program. A `signal` that aborts stops the call.
+   * name that comes close to a password manager, or that ends the title of its window, is a request to close that
+   * program (a terminal, a browser or Explorer is never taken by a title). A `signal` that aborts stops the call.
    */
   findOpenApps(query: string, signal?: AbortSignal): Promise<OpenApps>;
   /**
@@ -183,7 +198,8 @@ export interface SystemApi {
    * id and the same name): when the name has come to mean another one by now, nothing is closed and the call rejects.
    * `lastLook` is the caller's last look, asked after the windows were listed and as the last thing before windows are
    * asked to close, and before each program that is ended: it throws to say no, and the call then rejects with what it
-   * threw and closes or ends nothing more (`changedAlready` says that a program was ended before).
+   * threw and closes or ends nothing more (`changedAlready` says that a program was ended before). With `exact`, only a
+   * program that has the name as it is given is meant, not one whose name is like it (what was said aloud).
    */
   closeApp(
     query: string,
@@ -192,6 +208,7 @@ export interface SystemApi {
       signal?: AbortSignal;
       only?: readonly ProcessIdentity[];
       lastLook?: LastLook;
+      exact?: boolean;
     },
   ): Promise<CloseAppResult>;
 

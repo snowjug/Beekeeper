@@ -304,6 +304,16 @@ describe('takeScreenshot', () => {
     },
   );
 
+  it('tells which display the picture was taken of', async () => {
+    const api = createScreenshotApi({
+      capture: () => Promise.resolve({ png: PNG, width: 1920, height: 1080, display: 2 }),
+      picturesDir: PICTURES,
+      fs: createMemoryFs(),
+      now: () => TAKEN_AT,
+    });
+    await expect(api.takeScreenshot()).resolves.toMatchObject({ display: 2 });
+  });
+
   it('keeps hold of a picture that could not be taken away, and takes it away at the next screenshot, when the file is free', async () => {
     const stop = new AbortController();
     const fs = createMemoryFs();

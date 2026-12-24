@@ -24,6 +24,9 @@ describe('open-website matching', () => {
     ['open bücher.de', 'https://xn--bcher-kva.de/', 'xn--bcher-kva.de'],
     ['open example.com:8080/path', 'https://example.com:8080/path', 'example.com'],
     ['Hey Beekeeper, please open GitHub.com', 'https://github.com/', 'github.com'],
+    // A well-known site by name, after "go to" as after "open".
+    ['go to youtube', 'https://www.youtube.com/', 'www.youtube.com'],
+    ['take me to wikipedia', 'https://www.wikipedia.org/', 'www.wikipedia.org'],
   ])('"%s" opens %s', (text, url, host) => {
     expect(slotsOf(openWebsiteCommand, text)).toEqual({ url, host });
   });
@@ -75,6 +78,7 @@ describe('open-website matching', () => {
     'readme.md',
     'v1.2',
     'open wifi settings',
+    'go to sleep',
   ])('does not open "%s"', (text) => {
     expect(match(openWebsiteCommand, text)).toBeNull();
   });

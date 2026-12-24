@@ -9,47 +9,31 @@ import {
 } from 'react';
 import type { Point, Rect, Size } from '@shared/geometry';
 import { useController, useStudio, useViewport } from './context';
-import {
-  aspectValue,
-  dragCrop,
-  fullCrop,
-  hitCropHandle,
-  thirdsGuides,
-  type CropHandle,
-} from './edit/crop';
+import { CROP_CURSORS, CropHandles, CropOverlay } from './CropOverlay';
+import { aspectValue, dragCrop, fullCrop, hitCropHandle, type CropHandle } from './edit/crop';
 import { paintEdit } from './edit/draw';
 import { createEditor, currentEdit, editorReducer, hasChanges } from './edit/editor';
 import { topOpAt } from './edit/hit';
 import { thinStroke } from './edit/shapes';
 import { shapeOp, strokeOp, textOp, toTextSize, type ShapeTool } from './edit/tools';
-import type { EditOp, EditTool, NewOp } from './edit/types';
+import type { EditOp, EditState, EditTool, NewOp } from './edit/types';
 import { EditorFooter, EditorTools } from './EditorPanels';
 import { FrameShell } from './FrameShell';
-import { fitImage } from './layout';
+import { fitImage, fitTall, isTall, SCROLLBAR } from './layout';
 
 const HANDLE_TOLERANCE_CSS = 14;
 const ERASER_TOLERANCE_CSS = 8;
 const STROKE_MIN_DISTANCE_CSS = 1.5;
 const RESERVE_TOP = 176;
 const RESERVE_BOTTOM = 100;
+/** Chromium draws no canvas higher than this many of its own pixels on every PC. */
+const MAX_CANVAS_HEIGHT = 16_384;
 
 type Drag =
   | { kind: 'stroke'; tool: 'pen' | 'highlighter'; points: Point[] }
   | { kind: 'shape'; tool: ShapeTool; start: Point; end: Point; constrain: boolean }
   | { kind: 'erase' }
   | { kind: 'crop'; handle: CropHandle; start: Point; origin: Rect };
-
-const CURSORS: Record<CropHandle, string> = {
-  n: 'ns-resize',
-  s: 'ns-resize',
-  e: 'ew-resize',
-  w: 'ew-resize',
-  ne: 'nesw-resize',
-  sw: 'nesw-resize',
-  nw: 'nwse-resize',
-  se: 'nwse-resize',
-  move: 'move',
-};
 
 function isShapeTool(tool: EditTool): tool is ShapeTool {
   return tool === 'arrow' || tool === 'rect' || tool === 'ellipse' || tool === 'blur';
@@ -63,134 +47,31 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-interface CropOverlayProps {
-  crop: Rect;
-  view: Rect;
-  cssScale: number;
-  width: number;
-  height: number;
-}
-
-/** Dims everything outside the crop and draws its border, thirds guides and size. */
-function CropOverlay({ crop, view, cssScale, width, height }: CropOverlayProps) {
-  const x = (crop.x - view.x) * cssScale;
-  const y = (crop.y - view.y) * cssScale;
-  const w = crop.width * cssScale;
-  const h = crop.height * cssScale;
-  const guides = thirdsGuides({ x, y, width: w, height: h });
-  return (
-    <svg
-      aria-hidden
-      data-testid="crop-overlay"
-      className="pointer-events-none absolute inset-0 h-full w-full"
-      viewBox={`0 0 ${width} ${height}`}
-    >
-      <path
-        d={`M0 0H${width}V${height}H0Z M${x} ${y}h${w}v${h}h${-w}Z`}
-        fill="rgba(0,0,0,0.55)"
-        fillRule="evenodd"
-      />
-      <rect x={x} y={y} width={w} height={h} fill="none" stroke="#fff" strokeWidth={1.5} />
-      {guides.vertical.map((position) => (
-        <line
-          key={`v${position}`}
-          x1={position}
-          y1={y}
-          x2={position}
-          y2={y + h}
-          stroke="rgba(255,255,255,0.55)"
-          strokeWidth={1}
-        />
-      ))}
-      {guides.horizontal.map((position) => (
-        <line
-          key={`h${position}`}
-          x1={x}
-          y1={position}
-          x2={x + w}
-          y2={position}
-          stroke="rgba(255,255,255,0.55)"
-          strokeWidth={1}
-        />
-      ))}
-      <text
-        x={x + 8}
-        y={y + h - 8}
-        fill="#fff"
-        fontSize={12}
-        fontWeight={600}
-        style={{ paintOrder: 'stroke' }}
-        stroke="rgba(0,0,0,0.6)"
-        strokeWidth={3}
-      >
-        {Math.round(crop.width)} × {Math.round(crop.height)}
-      </text>
-    </svg>
-  );
-}
-
-/** The eight handles, drawn outside the picture's rounded clip so the corner ones show too. */
-function CropHandles({ crop, view, cssScale, width, height }: CropOverlayProps) {
-  const x = (crop.x - view.x) * cssScale;
-  const y = (crop.y - view.y) * cssScale;
-  const w = crop.width * cssScale;
-  const h = crop.height * cssScale;
-  const handles: Array<[number, number]> = [
-    [x, y],
-    [x + w / 2, y],
-    [x + w, y],
-    [x, y + h / 2],
-    [x + w, y + h / 2],
-    [x, y + h],
-    [x + w / 2, y + h],
-    [x + w, y + h],
-  ];
-  return (
-    <svg
-      aria-hidden
-      data-testid="crop-handles"
-      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-      viewBox={`0 0 ${width} ${height}`}
-    >
-      {handles.map(([cx, cy]) => (
-        <rect
-          key={`${cx}-${cy}`}
-          x={cx - 5}
-          y={cy - 5}
-          width={10}
-          height={10}
-          rx={2}
-          fill="#fff"
-          stroke="rgba(0,0,0,0.45)"
-        />
-      ))}
-    </svg>
-  );
-}
-
 export interface EditorStageProps {
+  /** The picture as it was taken. */
   image: HTMLImageElement;
-  /** Native size of the picture. */
+  /** Its native size. */
   size: Size;
+  /** What was done to it before: the editor opens with it, and can undo it (a wider crop, a gone shape). */
+  initial: EditState;
 }
 
 /**
  * The editor: crop, draw, write and blur on a canvas, with undo / redo. All the maths lives in
  * ./edit/*; this component only turns pointer input into ops and paints them.
  */
-export function EditorStage({ image, size }: EditorStageProps) {
+export function EditorStage({ image, size, initial }: EditorStageProps) {
   const controller = useController();
   const session = useStudio((state) => state.session);
   const applying = useStudio((state) => state.actions.edit === 'busy');
   const viewport = useViewport();
-  const [editor, dispatch] = useReducer(editorReducer, undefined, createEditor);
+  const [editor, dispatch] = useReducer(editorReducer, initial, createEditor);
   const [draft, setDraft] = useState<NewOp | null>(null);
   const [cropDraft, setCropDraft] = useState<Rect | null>(null);
   const [hover, setHover] = useState<CropHandle | null>(null);
   const [textBox, setTextBox] = useState<{ at: Point; value: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const surface = useRef<HTMLDivElement>(null);
   const textArea = useRef<HTMLTextAreaElement>(null);
   const drag = useRef<Drag | null>(null);
   const latest = useRef({ editor, confirming });
@@ -200,12 +81,16 @@ export function EditorStage({ image, size }: EditorStageProps) {
   const cropping = editor.tool === 'crop';
   const full = useMemo(() => fullCrop(size), [size]);
   const view = cropping ? full : (edit.crop ?? full);
-  const fit = fitImage(view, viewport, {
+  const layout = {
     reserveTop: RESERVE_TOP,
     reserveBottom: RESERVE_BOTTOM,
     scaleFactor: session?.scaleFactor ?? 1,
-  });
+  };
+  // A long picture is worked on at a width that can be read, scrolled in, as it is shown.
+  const tall = isTall(view, viewport, layout);
+  const fit = tall ? fitTall(view, viewport, layout) : fitImage(view, viewport, layout);
   const cssScale = fit.width / view.width;
+  const drawnHeight = tall ? view.height * cssScale : fit.height;
   const crop = cropDraft ?? edit.crop ?? full;
 
   // Paint the picture, its shapes and the shape being drawn.
@@ -213,13 +98,13 @@ export function EditorStage({ image, size }: EditorStageProps) {
     const element = canvas.current;
     const context = element?.getContext('2d');
     if (!element || !context) return;
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = Math.min(window.devicePixelRatio || 1, MAX_CANVAS_HEIGHT / drawnHeight);
     element.width = Math.max(1, Math.round(fit.width * ratio));
-    element.height = Math.max(1, Math.round(fit.height * ratio));
+    element.height = Math.max(1, Math.round(drawnHeight * ratio));
     context.clearRect(0, 0, element.width, element.height);
     const shown: EditOp[] = draft ? [...edit.ops, { ...draft, id: 0 }] : [...edit.ops];
     paintEdit(context, image, { ops: shown, crop: null }, view, (fit.width * ratio) / view.width);
-  }, [image, edit.ops, draft, view, fit.width, fit.height]);
+  }, [image, edit.ops, draft, view, fit.width, drawnHeight]);
 
   // A different tool starts from a clean slate.
   useEffect(() => {
@@ -266,9 +151,9 @@ export function EditorStage({ image, size }: EditorStageProps) {
   }, [textOpen]);
 
   const toImage = (event: { clientX: number; clientY: number }): Point => {
-    const box = surface.current?.getBoundingClientRect();
+    const box = canvas.current?.getBoundingClientRect();
     const width = box && box.width > 0 ? box.width : fit.width;
-    const height = box && box.height > 0 ? box.height : fit.height;
+    const height = box && box.height > 0 ? box.height : drawnHeight;
     return {
       x: view.x + ((event.clientX - (box?.left ?? 0)) / width) * view.width,
       y: view.y + ((event.clientY - (box?.top ?? 0)) / height) * view.height,
@@ -399,13 +284,37 @@ export function EditorStage({ image, size }: EditorStageProps) {
   const cursor =
     editor.tool === 'crop'
       ? hover
-        ? CURSORS[hover]
+        ? CROP_CURSORS[hover]
         : 'default'
       : editor.tool === 'text'
         ? 'text'
         : 'crosshair';
 
   const textSize = toTextSize(editor.style.width, cssScale) * cssScale;
+
+  // Cropping a picture that is shown whole: outside its rounded clip, so that the corners can be taken hold of.
+  const reaching = cropping && !tall;
+  const pointerSurface = (
+    <div
+      data-testid="editor-surface"
+      data-tool={editor.tool}
+      className="absolute touch-none"
+      style={{ cursor, inset: reaching ? -HANDLE_TOLERANCE_CSS : 0 }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={() => finishDrag(true)}
+      onPointerCancel={() => finishDrag(false)}
+    />
+  );
+  const handles = cropping ? (
+    <CropHandles
+      crop={crop}
+      view={view}
+      cssScale={cssScale}
+      width={fit.width}
+      height={drawnHeight}
+    />
+  ) : null;
 
   return (
     <div
@@ -414,75 +323,73 @@ export function EditorStage({ image, size }: EditorStageProps) {
     >
       <EditorTools state={editor} dispatch={dispatch} size={size} />
       <FrameShell
-        width={fit.width}
+        width={tall ? fit.width + SCROLLBAR : fit.width}
         height={fit.height}
         glow={session?.glowFrame ?? false}
         overlay={
-          cropping ? (
-            <CropHandles
-              crop={crop}
-              view={view}
-              cssScale={cssScale}
-              width={fit.width}
-              height={fit.height}
-            />
-          ) : null
+          tall ? null : (
+            <>
+              {handles}
+              {reaching ? <div className="absolute inset-0">{pointerSurface}</div> : null}
+            </>
+          )
         }
       >
-        <canvas
-          ref={canvas}
-          role="img"
-          aria-label="The screenshot you are editing"
-          className="absolute inset-0 h-full w-full"
-          data-testid="editor-canvas"
-        />
-        {cropping ? (
-          <CropOverlay
-            crop={crop}
-            view={view}
-            cssScale={cssScale}
-            width={fit.width}
-            height={fit.height}
-          />
-        ) : null}
         <div
-          ref={surface}
-          data-testid="editor-surface"
-          data-tool={editor.tool}
-          className="absolute inset-0 touch-none"
-          style={{ cursor }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={() => finishDrag(true)}
-          onPointerCancel={() => finishDrag(false)}
-        />
-        {textBox ? (
-          <textarea
-            ref={textArea}
-            aria-label="Text to add"
-            data-testid="editor-text-input"
-            rows={1}
-            value={textBox.value}
-            className="absolute min-w-[120px] resize-none overflow-hidden rounded-md border border-dashed border-white/80 bg-black/20 p-1 leading-[1.25] font-semibold outline-none"
-            style={{
-              left: (textBox.at.x - view.x) * cssScale,
-              top: (textBox.at.y - view.y) * cssScale,
-              fontSize: textSize,
-              color: editor.style.color,
-            }}
-            onChange={(event) => setTextBox({ ...textBox, value: event.target.value })}
-            onBlur={commitText}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.stopPropagation();
-                setTextBox(null);
-              } else if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                commitText();
-              }
-            }}
-          />
-        ) : null}
+          className={tall ? 'h-full w-full overflow-x-hidden overflow-y-scroll' : 'h-full w-full'}
+          data-testid={tall ? 'editor-tall' : undefined}
+        >
+          <div
+            className="relative"
+            style={tall ? { width: fit.width, height: drawnHeight } : { height: '100%' }}
+          >
+            <canvas
+              ref={canvas}
+              role="img"
+              aria-label="The screenshot you are editing"
+              className="absolute inset-0 h-full w-full"
+              data-testid="editor-canvas"
+            />
+            {cropping ? (
+              <CropOverlay
+                crop={crop}
+                view={view}
+                cssScale={cssScale}
+                width={fit.width}
+                height={drawnHeight}
+              />
+            ) : null}
+            {tall ? handles : null}
+            {reaching ? null : pointerSurface}
+            {textBox ? (
+              <textarea
+                ref={textArea}
+                aria-label="Text to add"
+                data-testid="editor-text-input"
+                rows={1}
+                value={textBox.value}
+                className="absolute min-w-[120px] resize-none overflow-hidden rounded-md border border-dashed border-white/80 bg-black/20 p-1 leading-[1.25] font-semibold outline-none"
+                style={{
+                  left: (textBox.at.x - view.x) * cssScale,
+                  top: (textBox.at.y - view.y) * cssScale,
+                  fontSize: textSize,
+                  color: editor.style.color,
+                }}
+                onChange={(event) => setTextBox({ ...textBox, value: event.target.value })}
+                onBlur={commitText}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    setTextBox(null);
+                  } else if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    commitText();
+                  }
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
       </FrameShell>
       <EditorFooter
         state={editor}
@@ -492,7 +399,11 @@ export function EditorStage({ image, size }: EditorStageProps) {
         onCancel={cancel}
         onKeepEditing={() => setConfirming(false)}
         onDiscard={() => controller.cancelEdit()}
-        onDone={() => void controller.completeEdit(currentEdit(editor))}
+        onDone={() =>
+          hasChanges(editor)
+            ? void controller.completeEdit(currentEdit(editor))
+            : controller.cancelEdit()
+        }
       />
     </div>
   );

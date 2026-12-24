@@ -1,0 +1,23 @@
+[package]
+name = "beekeeper-speech"
+description = "Hearing for Beekeeper: the Vosk recogniser that listens for the wake word."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+beekeeper-core = { path = "../beekeeper-core" }
+cpal = "0.18"
+flate2 = "1"
+libloading = "0.8"
+serde_json.workspace = true
+sha2 = "0.10"
+tar = "0.4"
+
+[dev-dependencies]
+hound = "3.5"
+
+[lints]
+workspace = true

@@ -72,7 +72,7 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
 
   const announcement = useAnnouncement(cards);
 
-  const showSuggestions =
+  const idle =
     view === 'home' &&
     cards.length === 0 &&
     !listening &&
@@ -84,11 +84,18 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
     <div
       className="flex h-full items-end justify-center p-9"
       onPointerDown={(event) => {
-        if (event.target === event.currentTarget) void controller.close('backdrop');
+        if (event.target !== event.currentTarget) return;
+        // Like a click elsewhere on the screen, it dismisses the bar only when it is not kept open, and never during a
+        // countdown: its Cancel would go while the action goes on (c-sec 111043 F1).
+        const { pinned, cards: shown } = useAssistantStore.getState();
+        if (!pinned && !shown.some((card) => card.kind === 'countdown')) {
+          void controller.close('backdrop');
+        }
       }}
     >
       <AnimatePresence onExitComplete={() => void controller.acknowledgeHidden()}>
         {visible ? (
+          // Only the floating surfaces take clicks: one between them falls through and closes the bar.
           <motion.div
             key="bar"
             role="dialog"
@@ -97,52 +104,50 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
             initial="hidden"
             animate="visible"
             exit="exit"
-            className="bk-glass flex max-h-full w-full max-w-[720px] origin-bottom flex-col overflow-hidden rounded-bar"
+            className={`bk-bar pointer-events-none flex max-h-full max-w-full origin-bottom flex-col justify-end gap-2.5 transition-[width] duration-300 ease-standard *:pointer-events-auto ${idle && notice === null ? 'w-[460px]' : 'w-[560px]'}`}
           >
             {view === 'history' ? (
               <div
-                className="flex min-h-0 flex-1 flex-col"
+                className="bk-float flex min-h-0 flex-1 flex-col overflow-hidden rounded-[24px]"
                 style={{ maxHeight: CONTENT_MAX_HEIGHT }}
               >
                 <HistoryPanel />
               </div>
             ) : (
+              // The negative margin and the padding leave room for the shadows of the cards.
               <AutoHeight
                 maxHeight={CONTENT_MAX_HEIGHT}
                 followKey={cards[cards.length - 1]?.id}
                 followSelector="[data-card-kind]"
+                className="-mx-5 -my-3 [mask-image:linear-gradient(to_bottom,transparent,black_12px)]"
               >
-                <div className="flex flex-col gap-2.5 px-3 pt-3 pb-3 empty:hidden">
+                <div className="flex flex-col gap-2.5 px-5 py-3 empty:hidden">
                   <AnimatePresence initial={false} mode="popLayout">
                     {cards.map((card, index) => (
                       <CardView key={card.id} card={card} index={index} />
                     ))}
                   </AnimatePresence>
                 </div>
-                {showSuggestions ? <IdleHome /> : null}
+                {idle ? <IdleHome /> : null}
               </AutoHeight>
             )}
             {/* Outside what scrolls and over either view: what a press of the microphone says is seen in History too, and under a long answer. */}
             {notice ? (
               <div
-                className={`shrink-0 px-3 pb-3 ${view === 'home' && cards.length > 0 ? '' : 'pt-3'}`}
+                role="status"
+                className="bk-float flex max-w-full items-center gap-2.5 self-center rounded-[22px] py-1.5 pr-1.5 pl-3.5 text-[14px]"
               >
-                <div
-                  role="status"
-                  className="flex items-center gap-3 rounded-control bg-accent/12 px-3.5 py-2.5 text-[14px]"
-                >
-                  <span className="text-accent-text">
-                    <Icon name={notice.tone === 'error' ? 'error' : 'info'} size={18} />
-                  </span>
-                  <span className="max-h-[30vh] min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
-                    {notice.text}
-                  </span>
-                  {notice.actionLabel && notice.onAction ? (
-                    <Button size="sm" variant="primary" onClick={notice.onAction}>
-                      {notice.actionLabel}
-                    </Button>
-                  ) : null}
-                </div>
+                <span className="text-accent-text">
+                  <Icon name={notice.tone === 'error' ? 'error' : 'info'} size={17} />
+                </span>
+                <span className="max-h-[30vh] min-w-0 flex-1 overflow-y-auto py-1 [overflow-wrap:anywhere]">
+                  {notice.text}
+                </span>
+                {notice.actionLabel && notice.onAction ? (
+                  <Button size="sm" variant="primary" onClick={notice.onAction}>
+                    {notice.actionLabel}
+                  </Button>
+                ) : null}
               </div>
             ) : null}
             <FocusChip />

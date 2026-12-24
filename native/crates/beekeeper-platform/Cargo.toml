@@ -1,0 +1,45 @@
+[package]
+name = "beekeeper-platform"
+description = "Beekeeper's operating system side: volume, brightness, battery, lock and opening pages on Windows, macOS and Linux."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# "image-data": Capture Studio copies pictures.
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+beekeeper-core = { path = "../beekeeper-core" }
+png = "0.18"
+serde_json.workspace = true
+# The system's figures: processor, memory, disk and uptime.
+sysinfo = { version = "0.38", default-features = false, features = ["disk", "system"] }
+# Deleting a picture moves it to the Recycle Bin or the bin of the desktop.
+trash = "5"
+# The system's TLS and certificates, with no C to compile.
+ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# The X protocol in Rust, for the screenshot.
+x11rb = { version = "0.13", features = ["randr", "res", "xtest"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "0.25"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_Power",
+  "Win32_System_Shutdown",
+  "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[lints]
+workspace = true

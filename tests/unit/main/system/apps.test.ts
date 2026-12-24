@@ -151,7 +151,8 @@ describe('findApps', () => {
     const { api } = setup({ uwp: never, sleep });
     const matches = await api.findApps('photos');
     expect(matches).toEqual([]);
-    expect(sleep).toHaveBeenCalledWith(6000);
+    // Nothing matches at all, so the list is waited for to its end.
+    expect(sleep).toHaveBeenCalledWith(30_000);
   });
 
   it('answers from what is listed by now, without waiting, when asked for that', async () => {
@@ -1001,6 +1002,24 @@ describe('launchApp', () => {
     expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, ['ms-settings:']);
   });
 
+  it('opens the folders of the user, This PC and the Recycle Bin through Explorer, by the words for them', async () => {
+    const { api, spawnDetached } = setup();
+    for (const [said, target] of [
+      ['downloads', 'shell:Downloads'],
+      ['downloads folder', 'shell:Downloads'],
+      ['documents folder', 'shell:Personal'],
+      ['pictures', 'shell:My Pictures'],
+      ['computer', 'shell:MyComputerFolder'],
+      ['this pc', 'shell:MyComputerFolder'],
+      ['recycle bin', 'shell:RecycleBinFolder'],
+    ] as const) {
+      const [first] = await api.findApps(said);
+      expect(first?.score, said).toBeGreaterThanOrEqual(0.9);
+      await api.launchApp(first?.app as InstalledApp);
+      expect(spawnDetached, said).toHaveBeenLastCalledWith(PATHS.explorer, [target]);
+    }
+  });
+
   it.each([
     ['%USERPROFILE%', { USERPROFILE: 'C:\\Users\\me' }, 'C:\\Users\\me'],
     ['%HOMEDRIVE%%HOMEPATH%', { HOMEDRIVE: 'C:', HOMEPATH: '\\Users\\me' }, 'C:\\Users\\me'],
@@ -1409,6 +1428,62 @@ describe('closeApp', () => {
     expect(await api.closeApp('file explorer')).toMatchObject({ status: 'closed' });
   });
 
+  it('closes no program whose name is only like the words, when they were said aloud', async () => {
+    const windows = [
+      { pid: 100, name: 'steam', title: 'Steam' },
+      { pid: 200, name: 'photoshop', title: 'Photoshop' },
+      { pid: 300, name: 'notepad++', title: 'new 1 - Notepad++' },
+      { pid: 400, name: 'chrome', title: 'New Tab - Google Chrome' },
+    ];
+    const { api, calls } = setup({ windows });
+    for (const said of ['stream', 'photo', 'notepad', 'crow']) {
+      expect(await api.closeApp(said, { exact: true })).toMatchObject({ status: 'not-running' });
+    }
+    expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+    expect(await api.closeApp('steam', { exact: true })).toMatchObject({ status: 'closed' });
+    expect(await api.closeApp('notepad plus plus', { exact: true })).toMatchObject({
+      processes: [windows[2]],
+    });
+    // Typed, the slip is still read as Chrome.
+    expect(await api.closeApp('crow')).toMatchObject({ processes: [windows[3]] });
+  });
+
+  it('takes a terminal, a browser or Explorer by its own name only, and a store app by its title', async () => {
+    const windows = [
+      { pid: 100, name: 'WindowsTerminal', title: 'Windows PowerShell' },
+      { pid: 200, name: 'chrome', title: 'Inbox - Gmail' },
+      { pid: 300, name: 'Microsoft.Photos', title: 'Photos' },
+      { pid: 400, name: 'wezterm-gui', title: 'PowerShell' },
+    ];
+    const { api, calls } = setup({ windows });
+    for (const options of [{ exact: true }, {}]) {
+      for (const said of ['powershell', 'gmail']) {
+        expect(await api.closeApp(said, options)).toMatchObject({ status: 'not-running' });
+      }
+    }
+    expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+    expect(await api.closeApp('photos', { exact: true })).toMatchObject({
+      processes: [windows[2]],
+    });
+    expect(await api.closeApp('terminal', { exact: true })).toMatchObject({
+      processes: [windows[0]],
+    });
+  });
+
+  it('keeps Notepad++ apart from Notepad when both run', async () => {
+    const windows = [
+      { pid: 100, name: 'notepad', title: 'Untitled - Notepad' },
+      { pid: 300, name: 'notepad++', title: 'new 1 - Notepad++' },
+    ];
+    const { api } = setup({ windows });
+    for (const options of [{ exact: true }, {}]) {
+      expect(await api.closeApp('notepad', options)).toMatchObject({ processes: [windows[0]] });
+    }
+    // Typed, with Notepad closed, the start of its name is no start of Notepad++'s.
+    const alone = setup({ windows: windows.slice(1) });
+    expect(await alone.api.closeApp('notepad')).toMatchObject({ status: 'not-running' });
+  });
+
   describe('with force', () => {
     it('ends the matching processes by pid and by the name of the program, without the polite round', async () => {
       const killed: string[] = [];
@@ -1517,25 +1592,34 @@ describe('closeApp', () => {
     });
 
     it.each([
-      ['a prefix of the name of a password manager', 'keepa', 'KeePass', 'Database - KeePass'],
+      [
+        'a prefix of the name of a password manager',
+        'keepa',
+        'KeePass',
+        'Database - KeePass',
+        true,
+      ],
+      // A terminal is never taken by a title (closing it ends every tab), so there is nothing of it to check.
       [
         'the end of the title of a window of a shell',
         'Neutral Editor',
         'windowsterminal',
         'Docs - Neutral Editor',
+        false,
       ],
       [
         'the end of the title of a window of a password manager',
         'Neutral Editor',
         'bitwarden',
         'Docs - Neutral Editor',
+        true,
       ],
     ])(
-      'finds the process behind %s, which is the one that would be closed',
-      async (_what, query, name, title) => {
+      'finds the process behind %s when closeApp would close it',
+      async (_what, query, name, title, closed) => {
         const { api } = setup({ windows: [{ pid: 1234, name, title }] });
         const found = await api.findOpenApps(query);
-        expect(found.processes).toEqual([{ pid: 1234, name, title }]);
+        expect(found.processes).toEqual(closed ? [{ pid: 1234, name, title }] : []);
       },
     );
 

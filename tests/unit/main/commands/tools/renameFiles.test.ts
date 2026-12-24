@@ -226,7 +226,7 @@ describe('renaming files from the bar', () => {
     expect(status(result.cards[0])).toMatchObject({
       title: 'I only looked at part of that folder',
       detail:
-        'Your downloads folder has more files than I look at in one go, and I found none to rename among those that I looked at. Say a kind or an extension of file (photos, pdf) to look at fewer. Left as they are: 5000 files that the steps leave as they are.',
+        'No file to rename among those I looked at; try a kind, like photos or pdf. Left as they are: 5000 files that the steps leave as they are.',
     });
     expect(result.speech).toBe('I only looked at part of that folder.');
     expect(questions(services)).toBe(0);
@@ -283,6 +283,22 @@ describe('renaming files from the bar', () => {
         expect(questions(services)).toBe(0);
       },
     );
+
+    // Nothing of the request is kept, so an example has to be a whole one (c-adv 145301 F2).
+    it.each([
+      'rename my files',
+      'rename my frobs in downloads: lowercase',
+      'rename my files in downloads',
+    ])('"%s" shows an example that is understood when it is said', async (words) => {
+      const { ctx } = world();
+      const found = matchOf(renameFilesCommand, words);
+      if (found === null) throw new Error('not matched');
+      const result = await renameFilesCommand.run(found.slots, ctx);
+      const said = /^For example: (.+?)\. /.exec(status(result.cards[0]).detail ?? '')?.[1];
+      const intent = engine.parse(said ?? '', parseContext());
+      expect(intent?.command.id).toBe('rename-files');
+      expect(intent?.slots).toMatchObject({ ok: true });
+    });
   });
 
   it('asks for the everything selection when the words say nothing of which files', async () => {
@@ -370,8 +386,7 @@ describe('taking a renaming back', () => {
     const result = await undoFileChangesCommand.run({ kind: 'organize' }, renamed.ctx);
     expect(status(result.cards[0])).toMatchObject({
       title: 'The last change was a renaming',
-      detail:
-        'You asked about a sorting. Nothing was put back: say "undo" to put back the last change.',
+      detail: 'Nothing was put back: say "undo" for the last change.',
     });
     expect(questions(renamed.services)).toBe(0);
 

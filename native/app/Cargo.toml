@@ -1,0 +1,57 @@
+[package]
+name = "beekeeper-app"
+description = "Beekeeper for Windows, macOS and Linux: the pages of the app in Tauri, everything else in Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "beekeeper"
+path = "src/main.rs"
+# No unit tests here (the rules are in the core), and a test harness of a Tauri binary does not start on Windows.
+test = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# The picture that Capture Studio shows is handed to its page as a data: URL.
+base64 = "0.23"
+beekeeper-core = { path = "../crates/beekeeper-core" }
+beekeeper-platform = { path = "../crates/beekeeper-platform" }
+beekeeper-speech = { path = "../crates/beekeeper-speech" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The system's folders, as Tauri finds them: where the Electron app keeps its data.
+dirs = "7"
+iana-time-zone = "0.1"
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["image-png", "macos-private-api", "tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+
+# The glow's window (glow.rs) and the pages' microphone (microphone.rs), in the versions that Tauri uses.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+] }
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+gtk = "0.19"
+webkit2gtk = "3.1"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints]
+workspace = true

@@ -231,6 +231,9 @@ const REMINDER_PROBLEMS: Case[] = [
 const ALARM_CASES: Case[] = [
   ['set an alarm for 7 am', 'alarm', { at: at(11, 7) }],
   ['wake me up at 6:30', 'alarm', { at: at(11, 6, 30) }],
+  // A recognised "p m" after a dotted time is the afternoon.
+  ['wake me up at 6.15 p m', 'alarm', { at: at(10, 18, 15) }],
+  ['set an alarm for 6.15 a m', 'alarm', { at: at(11, 6, 15) }],
   ['alarm at 07:15', 'alarm', { at: at(11, 7, 15) }],
   ['alarm for 7:30 pm', 'alarm', { at: at(10, 19, 30) }],
   ['set an alarm for tomorrow at 8', 'alarm', { at: at(11, 8) }],

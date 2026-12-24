@@ -2,7 +2,7 @@ import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
 import { defineCommand } from '../types';
-import { browserFailure, spoken, tidyQuery } from './cards';
+import { browserFailure, goesOn, OPEN_BROWSER, spoken, tidyQuery } from './cards';
 
 export type SearchEngine = 'google' | 'bing';
 
@@ -19,6 +19,8 @@ const DEFAULT_ENGINE: SearchEngine = 'bing';
 
 /** "google best pizza", "bing weather paris", "google search for cats". */
 const ENGINE_FIRST = /^(google|bing)\s+(?:search\s+)?(?:for\s+|about\s+)?(.+)$/;
+/** "open google and search for cats", "open chrome and search cats": the search is made, in the default browser. */
+const BROWSER_THEN = new RegExp(`^${OPEN_BROWSER}(search|look\\s?up|find|google)\\s+(.+)$`);
 /** "search for cats", "look up electron docs", "search the web for x", "find x on google". */
 const VERB_FIRST =
   /^(?:(?:do|run|perform)\s+a\s+)?(?:(?:web|internet|online)\s+)?(search|look\s?up|find)\s+(.+)$/;
@@ -34,6 +36,8 @@ const DEFINITION_QUERY = /^(?:the\s+)?(?:meaning|definitions?)\s+of\b/;
 
 interface ParsedSearch {
   engine: SearchEngine;
+  /** The words say where to search. */
+  named: boolean;
   query: string;
   score: number;
 }
@@ -43,6 +47,22 @@ function asEngine(word: string | undefined): SearchEngine | null {
 }
 
 function parseSearch(text: string): ParsedSearch | null {
+  const then = BROWSER_THEN.exec(text);
+  if (then !== null) {
+    const [, browser = '', verb = '', rest = ''] = then;
+    if (goesOn(rest)) return null;
+    // What follows is read as a search of its own, its destination too; the browser says where only when it does not.
+    const inner = parseSearch(`${verb === 'google' ? 'google' : 'search'} ${rest}`);
+    if (inner === null) return null;
+    const engine =
+      inner.named || /browser/.test(browser)
+        ? inner.engine
+        : /bing|edge/.test(browser)
+          ? 'bing'
+          : 'google';
+    return { ...inner, engine, score: 0.95 };
+  }
+
   const first = ENGINE_FIRST.exec(text);
   if (first !== null) {
     return finish(asEngine(first[1]), first[2] ?? '', 0.95);
@@ -83,6 +103,7 @@ function finish(engine: SearchEngine | null, rawQuery: string, score: number): P
   if (query === '' || NOT_A_WEB_QUERY.test(query)) return null;
   return {
     engine: engine ?? DEFAULT_ENGINE,
+    named: engine !== null,
     query,
     // Another command (define) is the better home for "look up the meaning of ...".
     score: DEFINITION_QUERY.test(query) ? Math.min(score, 0.55) : score,

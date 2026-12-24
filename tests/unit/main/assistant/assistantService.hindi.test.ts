@@ -107,7 +107,7 @@ describe('AssistantService with Hindi', () => {
   it('asks for confirmation in Hindi without changing what the confirmation does', async () => {
     const { service } = setup();
     const result = await service.submit('कंप्यूटर बंद करो', 'voice');
-    expect(result.speech).toBe('क्या आपका पीसी बंद कर दूँ? कृपया पुष्टि कीजिए।');
+    expect(result.speech).toBe('क्या आपका पीसी बंद कर दूँ?');
     expect(result.cards[0]).toMatchObject({
       kind: 'confirm',
       id: 'confirm-card',
@@ -124,9 +124,9 @@ describe('AssistantService with Hindi', () => {
     expect(result.locale).toBe('hi');
   });
 
-  it('searches the web for what was said when nothing matches, and tells the user in Hindi', async () => {
+  it('searches the web for what was typed when nothing matches, and tells the user in Hindi', async () => {
     const { service, openExternal, historyAdd } = setup();
-    const result = await service.submit('ताजमहल कितना पुराना है', 'voice');
+    const result = await service.submit('ताजमहल कितना पुराना है', 'text');
 
     expect(openExternal).toHaveBeenCalledWith(
       `https://www.bing.com/search?q=${encodeURIComponent('ताजमहल कितना पुराना है')}`,
@@ -141,6 +141,24 @@ describe('AssistantService with Hindi', () => {
     expect(historyAdd).toHaveBeenCalledWith(
       expect.objectContaining({ text: 'ताजमहल कितना पुराना है', commandId: null }),
     );
+  });
+
+  it('shows what was said when nothing matches, with a button to search for it, and opens nothing', async () => {
+    const { service, openExternal } = setup();
+    const result = await service.submit('ताजमहल कितना पुराना है', 'voice');
+
+    expect(openExternal).not.toHaveBeenCalled();
+    expect(result.locale).toBe('hi');
+    expect(result.cards[0]).toMatchObject({
+      kind: 'status',
+      title: '“ताजमहल कितना पुराना है”',
+      actions: [
+        {
+          type: 'url',
+          url: `https://www.bing.com/search?q=${encodeURIComponent('ताजमहल कितना पुराना है')}`,
+        },
+      ],
+    });
   });
 
   it('asks the AI with the words the user said', async () => {

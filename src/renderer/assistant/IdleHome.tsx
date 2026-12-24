@@ -5,7 +5,6 @@ import type { SuggestionOffer } from '@shared/ipc/areas/suggestions.contract';
 import { Button } from '@renderer/components/Button';
 import { useController } from './context';
 import { useAssistantStore } from './store';
-import { Suggestions } from './Suggestions';
 
 /**
  * The card that points out that Beekeeper noticed something about how the user opens apps (ME-14). It says nothing of what was noticed (no app, no word, no number): the user decides what is
@@ -25,7 +24,7 @@ export function NoticedCard({ onAnswer }: { onAnswer: (answer: SuggestionAnswer)
     <section
       ref={section}
       aria-label={SUGGESTION_WORDS.region}
-      className="flex flex-col gap-2 rounded-control bg-accent/12 px-3.5 py-3"
+      className="bk-float flex flex-col gap-2 rounded-[22px] px-4 py-3"
     >
       <p className="text-[14px] font-medium text-fg">{SUGGESTION_WORDS.title}</p>
       <p className="text-[13px] text-fg-muted">{SUGGESTION_WORDS.detail}</p>
@@ -45,7 +44,7 @@ export function NoticedCard({ onAnswer }: { onAnswer: (answer: SuggestionAnswer)
 }
 
 /**
- * What the bar shows when it is open and idle: the chips, or, when Beekeeper has something to point out, the card in their place. The main process decides whether it has (the switch, learning, a
+ * What the bar shows above the pill when it is open and idle: nothing, or, when Beekeeper has something to point out, the card. The main process decides whether it has (the switch, learning, a
  * private session, a task that runs, how often it came); this only asks, once, when the idle view is shown. The card is drawn only after the main process said that it kept that it was drawn,
  * so a card that is on the screen is one that will not come again at once, and it is not drawn for a bar that has left the idle view meanwhile.
  */
@@ -87,10 +86,8 @@ export function IdleHome() {
       <div className="sr-only" role="status" aria-live="polite" aria-atomic>
         {offer === null ? '' : SUGGESTION_WORDS.announce}
       </div>
-      {offer === null ? (
-        <Suggestions />
-      ) : (
-        <div className="px-4 pt-4 pb-3">
+      {offer === null ? null : (
+        <div className="px-5 py-3">
           <NoticedCard onAnswer={answer} />
         </div>
       )}

@@ -11,18 +11,12 @@ import { RightNowGroup } from './hive/RightNow';
 /** What is not being kept, and why: a private session, or the history switch of Privacy. Nothing when it is being kept. */
 function ModeNotice({ snapshot }: { snapshot: ActivitySnapshot }) {
   if (snapshot.private) {
-    return (
-      <InlineNotice>
-        A private session is on. A task in it shows here only as running or over, and nothing of it
-        is kept.
-      </InlineNotice>
-    );
+    return <InlineNotice>A private session is on: nothing new is kept.</InlineNotice>;
   }
   if (!snapshot.recording) {
     return (
       <InlineNotice>
-        The record of how tasks went is off while “Save conversation history” is off (Settings &gt;
-        Privacy). Tasks still show here while they run.
+        The record of how tasks went is off while “Save conversation history” is off.
       </InlineNotice>
     );
   }

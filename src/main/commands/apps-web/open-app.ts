@@ -72,6 +72,7 @@ export function browserMatches(browser: string, matches: readonly AppMatch[]): A
 }
 
 const OPEN_VERBS = ['open', 'launch', 'start', 'run', 'fire up', 'boot up', 'bring up', 'load'];
+const GO_VERBS = ['go to', 'take me to'];
 /** "start" and "run" are used for many other things ("start a timer", "run a check"). */
 const AMBIGUOUS_VERBS: ReadonlySet<string> = new Set(['start', 'run']);
 const MAX_QUERY_WORDS = 4;
@@ -178,12 +179,28 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
   ],
 
   match(input, ctx) {
+    // "Calculator" said on its own is the app, not a sum.
+    if (/^(?:calculator|calc)$/.test(input.text)) {
+      return { slots: { query: 'calculator' }, score: 0.8 };
+    }
+    // "go to downloads" goes to a folder; "go to sleep" and "go to youtube" are for others.
+    const going = matchLeadingVerb(input.text, GO_VERBS);
+    if (going?.exact === true) {
+      const place = cleanQuery(going.rest);
+      return matchAliases(queryVariants(place)).some(({ alias }) => alias.place === true)
+        ? { slots: { query: place }, score: 0.93 }
+        : null;
+    }
     const verb = matchLeadingVerb(input.text, OPEN_VERBS);
     if (verb === null) return null;
     const query = cleanQuery(verb.rest);
-    if (query === '' || query.split(' ').length > MAX_QUERY_WORDS || NOT_AN_APP.has(query)) {
+    if (query === '') return null;
+    const slots = afterQuestion({ query }, verb.rest, ctx);
+    // A button of the last question names one of its apps: the limits on a spoken name are not for it, "settings" (command 27's) included.
+    const button = slots.pick !== undefined;
+    if (button && BEEKEEPER_SETTINGS.has(query)) return { slots, score: 0.98 };
+    if (!button && (query.split(' ').length > MAX_QUERY_WORDS || NOT_AN_APP.has(query)))
       return null;
-    }
     // Other commands own these: Windows settings pages (22), Beekeeper's settings (27), websites (5).
     if (settingsPageFromText(input.text) !== null || BEEKEEPER_SETTINGS.has(query)) return null;
     if (looksLikeAddress(query)) return null;
@@ -191,7 +208,7 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     const known = matchAliases(queryVariants(query)).length > 0 || findKnownSite(query) !== null;
     // "my browser" names no app: it is the browser that the user told about, which is looked up when the command runs.
     const certain = known || isBrowserRequest(query);
-    const hit = (score: number) => ({ slots: afterQuestion({ query }, verb.rest, ctx), score });
+    const hit = (score: number) => ({ slots, score });
     if (!verb.exact) return certain ? hit(0.85) : null;
     if (certain) return hit(0.93);
     if (!AMBIGUOUS_VERBS.has(verb.verb)) return hit(0.62);

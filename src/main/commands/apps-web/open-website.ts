@@ -3,6 +3,7 @@ import { matchLeadingVerb } from '../text';
 import { defineCommand } from '../types';
 import { browserFailure, statusCard } from './cards';
 import { parseWebsite, restoreCase } from './domain';
+import { findKnownSite } from './sites';
 
 export interface OpenWebsiteSlots {
   url: string;
@@ -22,6 +23,15 @@ const WEB_VERBS = [
   'launch',
   'show me',
 ];
+/** "go to youtube" names a well-known site as "open youtube" does; "go to sleep" names none. */
+const GOING: ReadonlySet<string> = new Set([
+  'go to',
+  'visit',
+  'navigate to',
+  'browse to',
+  'take me to',
+  'head to',
+]);
 /** "open the website bbc.co.uk", "go to the page example.org". */
 const DESCRIPTOR = /^(?:(?:the|a)\s+)?(?:web\s?site|site|web\s?page|page|url|link|address)\s+/;
 
@@ -42,6 +52,13 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
 
   match(input) {
     const verb = matchLeadingVerb(input.text, WEB_VERBS);
+    if (verb !== null && GOING.has(verb.verb)) {
+      const site = findKnownSite(verb.rest);
+      if (site !== null) {
+        const slots = { url: site.url, host: new URL(site.url).hostname };
+        return { slots, score: verb.exact ? 0.94 : 0.85 };
+      }
+    }
     // A lone address ("github.com") is opened too, but with less certainty.
     const token = verb === null ? input.text : verb.rest.replace(DESCRIPTOR, '');
     if (token.includes(' ')) return null;

@@ -13,6 +13,7 @@ import type {
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
+import { More } from '@renderer/components/More';
 import { formatBytes, formatUptime } from '@renderer/lib/format';
 import { useController } from '../../context';
 import { InlineNotice } from '../../ui/InlineNotice';
@@ -99,8 +100,8 @@ function CheckResult({ check }: { check: HealthCheck }) {
             <li key={finding.title}>
               <span className="font-medium">
                 {SEVERITY_WORDS[finding.severity]}: {finding.title}.
-              </span>{' '}
-              <span className="text-fg-muted">{finding.summary}</span>
+              </span>
+              <More about={finding.title}>{finding.summary}</More>
             </li>
           ))}
         </ul>
@@ -118,9 +119,7 @@ function CheckResult({ check }: { check: HealthCheck }) {
       {check.unread.length > 0 ? (
         <p className="mt-2 text-fg-muted">Could not read: {check.unread.join('; ')}.</p>
       ) : null}
-      <p className="mt-2 text-fg-muted">
-        To do something about it, ask Beekeeper in the bar, for example “my PC is slow”.
-      </p>
+      <p className="mt-2 text-fg-muted">To fix it, ask in the bar: “my PC is slow”.</p>
     </div>
   );
 }
@@ -216,10 +215,7 @@ function OneCheck({ refused }: { refused: boolean }) {
       <span role="status" className="sr-only">
         {saidOf(checking ? null : check)}
       </span>
-      <SettingRow
-        label="Check this PC"
-        description="Reads the processors, the memory, the drives and the programs that use the most, and says what looks wrong."
-      >
+      <SettingRow label="Check this PC" description="Says what looks wrong.">
         <Button size="sm" disabled={checking} onClick={() => void run()}>
           {checking ? 'Checking…' : 'Check now'}
         </Button>
@@ -239,7 +235,8 @@ export function HealthGroup({ generation }: { generation: string }) {
   return (
     <SettingsGroup
       title="Health now"
-      footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. What a check found stays in memory for half an hour, so that this page shows it when you come back. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
+      footer="Figures are not kept or sent anywhere."
+      more="The figures are read from this PC while this page is open and are not kept or sent anywhere. What a check found stays in memory for half an hour, so that this page shows it when you come back. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
     >
       {live === null || live.ok ? (
         <dl className="grid grid-cols-2 gap-3 px-4 py-3">

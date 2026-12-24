@@ -7,16 +7,24 @@ import { isTaskStatusActive, taskCardOf, type TaskView } from '@shared/hive/task
 import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
-import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
+import { KEPT_FROM_MODELS } from '../ai/prompt';
+import { heardFallback, runIntent, webSearchFallback, type CommandEngine } from '../commands';
+import { HOW_TO, splitStep, statusCard } from '../commands/apps-web/cards';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
+import { answerToRungAlarm } from '../commands/productivity/alarm';
 import {
   asksAboutContent,
   asksThisPc,
   handsOnWhatIsFound,
+  keepsSaid,
   keepsWords,
   looksThroughMine,
+  maskQuotes,
+  requestLines,
 } from '../commands/lib/thisPc';
-import { normalizeInput } from '../commands/text';
+import { normalizeInput, readExactly } from '../commands/text';
+import { FOLLOW_UP_WINDOW_MS } from '../commands/productivity/shared';
+import { hasDevanagari } from '../commands/hindi/script';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
 import { incompleteStopNotice } from '../guardian/stopReport';
@@ -111,6 +119,8 @@ export interface AssistantServiceDeps {
   notify?: (notice: { title: string; body: string }) => void;
   /** A phrase that the user gave to a workflow (LE-06): what was said or typed is one, and what came of it, or null. It is asked only for words that no command matches. */
   workflowPhrase?: (said: string) => CommandResult | null;
+  /** Whether the request that is made is the first since the wake word opened the bar: asked once for each request. Default: never. */
+  takeWake?: () => boolean;
   now?: () => Date;
   newId: () => string;
 }
@@ -131,13 +141,78 @@ const SUMMARY_LENGTH = 120;
 const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
 /** From this score a command matched what was said and not just something like it ("open notepad" is 0.93). */
 const SURE_MATCH = 0.9;
+/** The commands that only search the web, which a step said after them does not belong to. */
+const SEARCHES_THE_WEB: ReadonlySet<string> = new Set(['web-search', 'youtube']);
+/** A step whose object is what the search found ("email them to sam", "tell me about it"): the search and that step are then one request. "This timer" is none. */
+const OF_WHAT_WAS_FOUND =
+  /^[\w-]+(?:\s+(?:me|us))?(?:\s+(?:all|both|some|a\s+copy)(?:\s+of)?)?(?:\s+(?:about|to|with|on))?\s+(?:it|them|those|these|(?:that|this)(?!\s+(?:window|app|tab|pc|computer|screen|timer|alarm|reminder|note|stopwatch|volume|brightness|sound|music|song|video|track)\b)|the\s+(?:(?:first|second|third|top|best|last)\s+)?(?:results?|ones?|links?|pages?))\b/i;
+/** From this score a command is meant after a search, one that asks for what it is missing ("set a timer") too; a guess at an app's name scores less. */
+const MEANT_STEP = 0.7;
+/** From this score an installed app is the one that was named (as the command that opens one takes it). */
+const APP_MATCH = 0.75;
+/** A program's name without spaces, marks and case: "Acme Tool" runs as "acmetool". */
+const bare = (name: string): string => name.toLowerCase().replace(/[\s._-]+/g, '');
+
+/** A look in the notes, which "search for … and take a note …" is taken for. */
+const looksInNotes = ({ command, slots }: ParsedIntent): boolean =>
+  command.id === 'notes' && (slots as { action?: unknown }).action === 'list';
+
+/** A step that only adds something here (a note, a reminder, a timer, an alarm), and deletes, clears or stops nothing: it is done wherever it stands. */
+function addsHere({ command, slots }: ParsedIntent): boolean {
+  const { action } = slots as { action?: unknown };
+  if (command.id === 'notes') return action === 'add';
+  if (command.id === 'timer') return action === 'start';
+  // The other actions of reminders and alarms say which one ("list", "cancel").
+  return (command.id === 'reminder' || command.id === 'alarm') && action === undefined;
+}
+
+/** A search and the step that it goes on to; `unrun` holds the words of a step that is not done (nor searched for). */
+interface Compound {
+  search: ParsedIntent;
+  step: ParsedIntent;
+  unrun: string | null;
+}
+
+/** "close discord" after a search: a command of an app that runs or is installed is meant, though it is not one whose name the command knows. */
+async function namesAnApp({ command, slots }: ParsedIntent, context: RunContext): Promise<boolean> {
+  if (command.id !== 'close-app' && command.id !== 'open-app') return false;
+  const { query } = slots as { query?: unknown };
+  if (typeof query !== 'string') return false;
+  const { system } = context.services;
+  // A program that runs can be closed, listed in the Start menu or not, but only by its own name.
+  if (command.id === 'close-app') {
+    const running = await system.findOpenApps(query, context.signal).then(
+      ({ processes }) => processes.some((one) => bare(one.name) === bare(query)),
+      () => false,
+    );
+    if (running) return true;
+  }
+  const [best] = await system.findApps(query, 1).catch(() => []);
+  return best !== undefined && best.score >= APP_MATCH;
+}
+
 /** What a request for a second task is answered with, said as well as shown: it says what to do about it. */
 const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or wait for it.';
+
+/**
+ * Words that ask for something, as the questions and requests that follow the wake word do and the talk of a television that
+ * woke Beekeeper by mistake mostly does not: they begin as a question or a request, or end with a question mark. A leading
+ * "um" or "just" is no part of a question.
+ */
+const ASKS =
+  /^\W*(?:(?:please|hey|ok|okay|so|and|well|just|um+|uh+|hmm+|er+|bee[\s-]?keepers?)\W+)*(?:what|whats|who|whos|whom|whose|how|hows|why|when|where|which|is|are|am|was|were|can|could|would|will|should|do|does|did|has|have|tell|explain|write|give|show|help|find|make|translate|summarize|summarise|suggest|list|describe|compare|define|recommend|draft|create|i wonder|i(?:'d| would)? (?:like to know|want to know|need help))\b|\?\W*$|क्या|कौन|कैसे|कब|कहाँ|कहां|क्यों|बताओ|बताइए|बता दो|\b(?:kya|kaise|kab|kahan|kyu|kyun|batao)\b/i;
 
 /** The words as the commands may read them: as said, and as the Hindi pipeline rewrites them. */
 function readings(text: string): string[] {
   const spoken = normalizeUtterance(text);
-  return (spoken.changed ? [text, spoken.text] : [text]).map((said) => normalizeInput(said).text);
+  // A request on a line of its own is read by itself too (`requestLines`).
+  const said = spoken.changed ? [text, spoken.text] : [text];
+  return [...said, ...requestLines(text)].map((part) => normalizeInput(part).text);
+}
+
+/** Whether the words ask for something (`ASKS`), as they were heard or as the commands read them: a leading "um" or "just" is no part of a question. */
+function asksSomething(text: string): boolean {
+  return ASKS.test(text) || readings(text).some((read) => ASKS.test(read));
 }
 
 /**
@@ -492,9 +567,10 @@ export class AssistantService {
     spoken: ReturnType<typeof normalizeUtterance>,
     now: Date,
     turns: readonly ConversationTurn[] = this.turns,
+    heard = false,
   ): ParsedIntent | null {
     // The rewriting of Hindi drops the words that say whose a thing is: what the words as said keep to this PC, both readings keep.
-    const parseContext = { now, turns, keepWords: keepsWords(normalizeInput(text).text) };
+    const parseContext = { now, turns, keepWords: keepsSaid(text), heard };
     const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
     const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
     if (!spoken.changed) return rewritten();
@@ -516,6 +592,15 @@ export class AssistantService {
     const now = (this.deps.now ?? (() => new Date()))();
     const intent = this.matchOf(text, normalizeUtterance(text), now);
     return intent?.command.id === 'stop' && endsWhatIsGoingOn(text);
+  }
+
+  /**
+   * Whether the last request's command asked something ("What should the note say?") whose answer is still welcome: what is said next is that answer, so the bar keeps words that it would take for noise.
+   */
+  awaitsAnswer(): boolean {
+    const turn = this.turns[this.turns.length - 1];
+    const now = (this.deps.now ?? (() => new Date()))().getTime();
+    return typeof turn?.context?.['awaiting'] === 'string' && now - turn.at <= FOLLOW_UP_WINDOW_MS;
   }
 
   /**
@@ -543,6 +628,8 @@ export class AssistantService {
   }
 
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
+    // Read for every request, so that it says nothing of a later one.
+    const woken = (this.deps.takeWake?.() ?? false) && source === 'voice';
     const now = (this.deps.now ?? (() => new Date()))();
     this.dropStaleRestored(now.getTime());
     const settings = this.deps.getSettings();
@@ -565,10 +652,14 @@ export class AssistantService {
     const fromMemory = await this.answerFromMemory(text, now);
     if (fromMemory !== null) return fromMemory;
     const privateAtStart = this.deps.isPrivate?.() ?? false;
-    const spoken = normalizeUtterance(text);
-    const matched = this.matchOf(text, spoken, now);
+    // Latin words that were heard are not rewritten by their likeness to a Hindi word. Devanagari keeps the slack: a
+    // recognizer often spells a Hindi word a letter off.
+    const spoken = readExactly(source === 'voice' && !hasDevanagari(text), () =>
+      normalizeUtterance(text),
+    );
+    const matched = this.matchOf(text, spoken, now, this.turns, source === 'voice');
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
-    const intent = matched !== null && this.isForTheQueen(matched, text) ? null : matched;
+    let intent = matched !== null && this.isForTheQueen(matched, text) ? null : matched;
     const context: RunContext = {
       now,
       turns: this.turns,
@@ -587,12 +678,28 @@ export class AssistantService {
         matched === null && (source === 'voice' || source === 'text')
           ? (this.deps.workflowPhrase?.(text) ?? null)
           : null;
+      let two =
+        asked === null
+          ? this.searchAndStep(text, spoken.text, intent, context, source === 'voice')
+          : null;
+      // Looked up only for a step that may name an app: nothing else waits before a command runs ("stop" counts the answer it ends).
+      if (
+        two !== null &&
+        two.unrun === null &&
+        two.step.score < MEANT_STEP &&
+        !(await namesAnApp(two.step, context))
+      )
+        two = null;
       result =
         asked ??
-        (intent
-          ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
-            (await runIntent(intent, context)))
-          : await this.fallback(text, context, settings, generation));
+        (two !== null
+          ? await this.searchThenStep(two, settings, context)
+          : intent
+            ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
+              (await runIntent(intent, context)))
+            : await this.fallback(text, context, settings, generation, source === 'voice', woken));
+      // The turn is the step's: it may have asked a question ("delete all notes?"), and what it did (a note) may be for this PC alone.
+      if (two !== null) intent = two.step;
     } finally {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;
@@ -756,6 +863,75 @@ export class AssistantService {
   }
 
   /**
+   * "search for cats and close discord": the search, and the step that it goes on to, when that step is a command. Words that keep to this PC are not split, and a sentence that the Queen
+   * takes is hers. A step that only adds something here (a note, a reminder) is always done. Any other step is left in the search after a how-to and only "and" ("how to set a timer and lock
+   * my computer"), or when it speaks of what was found ("email them to sam"); one whose words stay on this PC is then not done, and not searched for either.
+   */
+  private searchAndStep(
+    text: string,
+    words: string,
+    intent: ParsedIntent | null,
+    context: RunContext,
+    heard: boolean,
+  ): Compound | null {
+    // A search, and then a step; "search … take a note …" is read as a look in the notes too, and is such a sentence.
+    if (intent !== null && !SEARCHES_THE_WEB.has(intent.command.id) && !looksInNotes(intent))
+      return null;
+    const split = splitStep(words);
+    if (split === null || keepsSaid(text)) return null;
+    const parse = (part: string) =>
+      this.deps.engine.parse(part, { now: context.now, turns: context.turns, heard });
+    const search = parse(split.head);
+    const step = parse(split.step);
+    if (search === null || !SEARCHES_THE_WEB.has(search.command.id)) return null;
+    if (step === null || SEARCHES_THE_WEB.has(step.command.id)) return null;
+    const refers = OF_WHAT_WAS_FOUND.test(normalizeInput(split.step).text);
+    const adds = addsHere(step);
+    // A quoted title ("How to Train Your Dragon") asks no how.
+    const howTo = split.bare && HOW_TO.test(maskQuotes(normalizeInput(split.head).text));
+    const oneRequest = !adds && (howTo || refers);
+    // A timer's words stay here too: it may be given a name.
+    if (oneRequest && !KEPT_FROM_MODELS.has(step.command.id) && step.command.id !== 'timer')
+      return null;
+    if (intent === null && (!adds || refers) && (this.deps.queen?.takes(text) ?? false))
+      return null;
+    return { search, step, unrun: oneRequest ? split.step : null };
+  }
+
+  private async searchThenStep(
+    { search, step, unrun }: Compound,
+    settings: Settings,
+    context: RunContext,
+  ): Promise<CommandResult> {
+    const run = async (one: ParsedIntent): Promise<CommandResult> =>
+      this.readOnlyRefusal(one.command.id, one.slots, settings, context) ??
+      (await runIntent(one, context));
+    const found = await run(search);
+    if (context.signal.aborted) return found;
+    if (unrun !== null) return this.onlySearched(found, unrun, context);
+    const done = await run(step);
+    const speech = [found.speech, done.speech].filter((part) => part !== undefined).join(' ');
+    return {
+      ...done,
+      cards: [...found.cards, ...done.cards],
+      ...(speech === '' ? {} : { speech }),
+      pin: found.pin === true || done.pin === true,
+      ...(found.failed === true ? { failed: true } : {}),
+    };
+  }
+
+  /** The search, with a card that says the rest of the sentence was not done. */
+  private onlySearched(found: CommandResult, rest: string, context: RunContext): CommandResult {
+    const note = statusCard(context, {
+      tone: 'warning',
+      icon: 'warning',
+      title: 'I only searched',
+      detail: `I did not do "${rest}". Ask for it on its own.`,
+    });
+    return { ...found, cards: [...found.cards, note], pin: true };
+  }
+
+  /**
    * "open Notepad then Word" fits the command that opens an app, as an app with a long name, but only as a guess:
    * said in several steps, and matched at less than a sure score, it is a request for the Queen when she takes it.
    * A command that is sure of what was said (a note with a "then" in it) keeps it, unless a family of her tools says that the request is
@@ -873,16 +1049,25 @@ export class AssistantService {
    * Words about the user's own things are a task only once the user says so: the question says that the model that plans the task is given them, and shows them, and nothing is sent before the
    * yes. What it comes to takes the place of the question.
    */
-  private offerTask(queen: QueenPort, text: string, context: RunContext): CommandResult {
+  private offerTask(
+    queen: QueenPort,
+    text: string,
+    context: RunContext,
+    why: 'files' | 'heard' = 'files',
+  ): CommandResult {
     const words = text.trim().replace(/\s+/g, ' ');
     const shown = words.length > SHOWN_WORDS ? `${words.slice(0, SHOWN_WORDS)}…` : words;
     const offer: TaskOffer = { withdrawn: false };
     let started: StartResult | undefined;
     const question = context.services.confirm.request({
       action: 'start-task',
-      title: 'Start a task about your own files?',
-      detail: `A task gives your words to the AI model that plans it (Settings > AI): “${shown}”. Until you say yes, they stay on this PC.`,
-      confirmLabel: 'Start the task',
+      ...(why === 'heard'
+        ? { title: 'Start a task?', detail: `“${shown}”`, confirmLabel: 'Start' }
+        : {
+            title: 'Start a task about your own files?',
+            detail: `A task gives your words to the AI model that plans it (Settings > AI): “${shown}”. Until you say yes, they stay on this PC.`,
+            confirmLabel: 'Start the task',
+          }),
       danger: false,
       run: () => {
         // A late yes sends nothing once the offer was taken back (`withdrawTaskOffers`, the request deleted) or the Queen no longer takes the words.
@@ -913,22 +1098,39 @@ export class AssistantService {
     }
     return {
       cards: [question],
-      speech: 'That is about your own files. Start a task for it? Please confirm on the screen.',
+      speech:
+        why === 'heard'
+          ? 'Start a task?'
+          : 'That is about your own files. Start a task for it? Please confirm on the screen.',
       pin: true,
     };
   }
 
+  /**
+   * What no command understood. `heard`: the words were spoken, and may be the words of a television or a talk that woke
+   * Beekeeper: nothing is opened and no new task is begun for them without a yes.
+   */
   private async fallback(
     text: string,
     context: RunContext,
     settings: Settings,
     generation: number,
+    heard = false,
+    woken = false,
   ): Promise<CommandResult> {
+    // "stop the alarm" once it has rung: it is answered, and goes to no task, model or search.
+    const rung = answerToRungAlarm(text, context);
+    if (rung !== null) return rung;
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
     if (queen?.takes(text)) {
       const kept = keptFromTheQueen(text);
       if (!kept && !asksAboutTheirThings(text)) {
+        // While a task runs she refuses a new one, and says so: that is told as it was, and nothing is offered.
+        const current = context.services.tasks.current();
+        const running =
+          queen.active?.() === true || (current !== null && isTaskStatusActive(current));
+        if (heard && !running) return this.offerTask(queen, text, context, 'heard');
         const started = queen.start(text);
         const card = this.startedCard(started, context);
         if (started.ok) return { cards: [card], speech: 'On it.', pin: true };
@@ -941,6 +1143,10 @@ export class AssistantService {
     // The user's own things: no model and no browser is given the words, and the answer says so.
     const own = readings(text).find((read) => keepsWords(read));
     if (own !== undefined) return webSearchFallback(own, context);
+    // A television can wake the bar: right after the wake word, words that ask nothing go to no model and are only shown, with a button to search for them where a search is let.
+    if (woken && !asksSomething(text)) {
+      return heardFallback(text, context, !(settings.ai.localOnly || settings.guardian.readOnly));
+    }
     const streamer = this.deps.streamer;
     // Whether some model can answer (Azure switched on and set up, or a model the user added) is the
     // streamer's to say: gating on the Azure switch here would leave a model on this PC unused.
@@ -998,7 +1204,21 @@ export class AssistantService {
     // And they would carry the user's words to a search engine, which "Keep questions on this PC" promises never to do:
     // the user did not ask for a search, only for an answer, and none can be had on this PC.
     if (settings.ai.localOnly) return this.localOnlyAnswer(context);
-    return webSearchFallback(text, context);
+    if (heard) return heardFallback(text, context);
+    return (await this.searchOnly(text, context)) ?? webSearchFallback(text, context);
+  }
+
+  /**
+   * "open google and search for cats and email them to sam", with no model and no task to take it: the search is made with its own words, and the rest is said not to be done. Null when
+   * the words are no search that goes on to more.
+   */
+  private async searchOnly(text: string, context: RunContext): Promise<CommandResult | null> {
+    const split = splitStep(text);
+    if (split === null) return null;
+    const search = this.deps.engine.parse(split.head, { now: context.now, turns: this.turns });
+    if (search === null || !SEARCHES_THE_WEB.has(search.command.id)) return null;
+    const found = await runIntent(search, context);
+    return this.onlySearched(found, split.step, context);
   }
 
   private localOnlyAnswer(context: RunContext): CommandResult {

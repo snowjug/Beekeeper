@@ -11,6 +11,10 @@ export interface CardShellProps {
   index: number;
   icon: IconName;
   title: string;
+  /** What the header shows of the title, when the screen needs fewer words than a screen reader. */
+  shown?: ReactNode;
+  /** The title says nothing that the content does not: screen readers get it, the screen does not. */
+  quiet?: boolean;
   /** Extra header controls (rendered before copy/open). */
   headerExtra?: ReactNode;
   children: ReactNode;
@@ -18,20 +22,44 @@ export interface CardShellProps {
 }
 
 /**
- * Shared chrome of every answer card: header with Copy / Open-in-browser (spec 4.1), staggered
- * spring entrance, hover lift, glass surface, and the card's action buttons.
+ * Shared chrome of every answer card: Copy / Open-in-browser (spec 4.1), staggered spring entrance,
+ * floating surface, and the card's action buttons.
  */
 export function CardShell({
   card,
   index,
   icon,
   title,
+  shown,
+  quiet = false,
   headerExtra,
   children,
   className = '',
 }: CardShellProps) {
   const controller = useController();
   const actions = card.actions ?? [];
+  const controls = (
+    <>
+      {headerExtra}
+      {card.copyText ? (
+        <IconButton
+          size="sm"
+          icon="copy"
+          label="Copy"
+          onClick={() => void controller.copyCard(card)}
+        />
+      ) : null}
+      {card.openUrl ? (
+        <IconButton
+          size="sm"
+          icon="external"
+          label="Open in browser"
+          onClick={() => void controller.openUrl(card.openUrl ?? '')}
+        />
+      ) : null}
+    </>
+  );
+  const hasControls = Boolean(headerExtra || card.copyText || card.openUrl);
 
   return (
     <motion.section
@@ -41,37 +69,31 @@ export function CardShell({
       initial="hidden"
       animate="visible"
       exit="exit"
-      whileHover={{ y: -2 }}
       aria-label={title}
-      className={`bk-glass-card rounded-card text-fg ${className}`}
+      className={`bk-glass-card relative rounded-[22px] text-fg ${className}`}
       data-card-kind={card.kind}
     >
-      <header className="flex items-center gap-2 px-4 pt-3 pb-1">
-        <span className="text-accent-text">
-          <Icon name={icon} size={17} />
-        </span>
-        <h2 className="min-w-0 flex-1 truncate text-[12px] font-semibold tracking-[0.08em] text-fg-muted uppercase">
-          {title}
-        </h2>
-        {headerExtra}
-        {card.copyText ? (
-          <IconButton
-            size="sm"
-            icon="copy"
-            label="Copy"
-            onClick={() => void controller.copyCard(card)}
-          />
-        ) : null}
-        {card.openUrl ? (
-          <IconButton
-            size="sm"
-            icon="external"
-            label="Open in browser"
-            onClick={() => void controller.openUrl(card.openUrl ?? '')}
-          />
-        ) : null}
-      </header>
-      <div className="px-4 pt-1 pb-3.5">{children}</div>
+      {quiet ? (
+        <>
+          <h2 className="sr-only">{title}</h2>
+          {hasControls ? (
+            <div className="absolute top-2 right-2 z-10 flex items-center gap-1">{controls}</div>
+          ) : null}
+        </>
+      ) : (
+        <header className="flex items-center gap-2 px-4 pt-2.5">
+          <span className="text-accent-text">
+            <Icon name={icon} size={16} />
+          </span>
+          <h2 className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg-muted">
+            {shown ?? title}
+          </h2>
+          {controls}
+        </header>
+      )}
+      <div className={`px-4 ${quiet ? `py-3.5 ${hasControls ? 'pr-20' : ''}` : 'pt-1.5 pb-3.5'}`}>
+        {children}
+      </div>
       {actions.length > 0 ? (
         <footer className="flex flex-wrap gap-2 px-4 pb-3.5">
           {actions.map((action) => (

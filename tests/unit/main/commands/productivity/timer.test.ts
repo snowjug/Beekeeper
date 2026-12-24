@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { StatusCard, TimerCard } from '@shared/cards';
+import type { ConfirmCard, StatusCard, TimerCard } from '@shared/cards';
 import { timerCommand } from '@main/commands/productivity/timer';
-import { normalizeInput } from '@main/commands/text';
+import { normalizeInput, readExactly } from '@main/commands/text';
+import { createConfirmationService } from '@main/services/confirmation';
 import { NOW, createHarness, execute, turnAfter } from './fakes';
 
 const MINUTE = 60_000;
@@ -107,6 +108,16 @@ describe('asking how long', () => {
     expect(h.timers.list()).toHaveLength(1);
   });
 
+  it.each(['five', '5', 'make it five minutes'])(
+    'takes "%s" as five minutes when it asked how long',
+    async (words) => {
+      const h = createHarness();
+      const question = await execute(h, timerCommand, 'set a timer');
+      const answer = await execute(h, timerCommand, words, [turnAfter(h, 'timer', question)]);
+      expect(answer.speech).toBe('Timer set for 5 minutes');
+    },
+  );
+
   it('remembers the label while waiting for the duration', async () => {
     const h = createHarness();
     const question = await execute(h, timerCommand, 'start a timer for pasta');
@@ -170,7 +181,7 @@ describe('listing timers', () => {
       5 * MINUTE,
       10 * MINUTE,
     ]);
-    expect(result.speech).toBe('You have 3 timers running. The next one has 2 minutes left.');
+    expect(result.speech).toBe('You have 3 timers running; the next has 2 minutes left.');
   });
 
   it('only lists timers, not alarms or reminders', async () => {
@@ -194,6 +205,32 @@ describe('cancelling timers', () => {
     expect(result.autoCloseMs).toBe(2500);
     expect(result.cards[0]).toMatchObject({ kind: 'timer', timerId: 't2', state: 'cancelled' });
     expect(h.timers.list().map((record) => record.id)).toEqual(['t1']);
+  });
+
+  it('asks before it cancels them all when it was said aloud, and cancels only those, once', async () => {
+    const h = createHarness();
+    const confirmations = createConfirmationService(h.clock);
+    h.services.confirm = confirmations;
+    await execute(h, timerCommand, 'set a timer for 5 minutes');
+    await execute(h, timerCommand, 'set a timer for 10 minutes');
+    const result = await readExactly(true, () => execute(h, timerCommand, 'cancel all timers'));
+    expect(h.timers.list()).toHaveLength(2);
+    expect(result.cards[0]).toMatchObject({
+      kind: 'confirm',
+      action: 'timers-cancel',
+      title: 'Cancel all 2 timers?',
+      confirmLabel: 'Yes, cancel all',
+    });
+    expect(result.pin).toBe(true);
+
+    await execute(h, timerCommand, 'set a timer for 15 minutes');
+    const { confirmId } = result.cards[0] as ConfirmCard;
+    await expect(confirmations.confirm(confirmId)).resolves.toMatchObject({
+      status: 'executed',
+      card: { title: 'Cancelled 2 timers' },
+    });
+    await confirmations.confirm(confirmId);
+    expect(h.timers.list().map((record) => record.id)).toEqual(['t3']);
   });
 
   it('cancels all timers but leaves alarms and reminders alone', async () => {

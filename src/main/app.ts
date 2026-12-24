@@ -50,7 +50,7 @@ import { withIdleRelease } from './capture/ocrIdle';
 import { createPictureCover } from './capture/coverPicture';
 import { createScreenText } from './capture/screenText';
 import { CaptureStore } from './capture/store';
-import { captureDisplay, loadScreenGrabber, nativeSize } from './capture/screen';
+import { captureDisplay, loadScreenGrabber, nativeSize, physicalBounds } from './capture/screen';
 import { captureExcluding } from './capture/exclude';
 import { createCircleActions } from './circle/actions';
 import { CircleService } from './circle/service';
@@ -62,7 +62,7 @@ import { EngineManager } from './drive/engineManager';
 import { registerDriveHandlers } from './drive/handlers';
 import { createSpawnLauncher } from './drive/spawnSidecar';
 import { loadDotEnvFiles, readAzureEnv } from './env';
-import { HotkeyManager } from './hotkeys';
+import { HotkeyManager, takenNotice } from './hotkeys';
 import { createFeatures, type Features } from './features';
 import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
@@ -268,8 +268,8 @@ export function bootstrap(mainDir: string): AppContext {
   const e2e = process.env['BEEKEEPER_E2E'] === '1';
   if (e2e) {
     // A mis-heard sentence falls back to a web search: end-to-end runs must never start the
-    // developer's own browser.
-    shell.openExternal = () => Promise.resolve();
+    // developer's own browser, unless a test on the test machine asks for the real one.
+    if (process.env['BEEKEEPER_E2E_BROWSER'] !== '1') shell.openExternal = () => Promise.resolve();
     // The tests also run on Linux, which has no keyring to seal with: there, and only in a test, the sealed files are
     // sealed with Electron's own key. Beekeeper itself is a Windows program.
     if (process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
@@ -430,21 +430,31 @@ export function bootstrap(mainDir: string): AppContext {
             programsOf,
           ),
       },
-      () => screen.dipToScreenRect(null, display.bounds),
+      () => physicalBounds(display.bounds, display.scaleFactor),
       () => captureDisplay(display, screen.getAllDisplays(), logger),
     );
-  const captureWithoutOverlays = async (): Promise<{
+  const captureWithoutOverlays = async (
+    displayId?: number,
+  ): Promise<{
     png: Buffer;
     width: number;
     height: number;
+    display: number;
   }> => {
     const barHidden = assistant.suspend();
     const glowHidden = edgeGlow.suspend();
     try {
       // DWM needs a frame or two before the hidden windows are gone from the desktop composition.
       if (barHidden || glowHidden) await new Promise((done) => setTimeout(done, SCREEN_SETTLE_MS));
-      const capture = await takePicture(displayUnderCursor());
-      return { png: capture.image.toPNG(), width: capture.width, height: capture.height };
+      const display =
+        screen.getAllDisplays().find((each) => each.id === displayId) ?? displayUnderCursor();
+      const capture = await takePicture(display);
+      return {
+        png: capture.image.toPNG(),
+        width: capture.width,
+        height: capture.height,
+        display: display.id,
+      };
     } finally {
       edgeGlow.resume();
       assistant.resume();
@@ -775,6 +785,7 @@ export function bootstrap(mainDir: string): AppContext {
     getSettings: () => settings.get(),
     logger,
     streamer: ai,
+    takeWake: () => assistant.takeWake(),
     queen: {
       takes: (text) => queen?.port.takes(text) ?? false,
       // A command that is sure of a request (the figure of the whole PC for "what is using my memory") leaves it to the Queen when a family of her tools says that it is for it all the same.
@@ -1082,6 +1093,8 @@ export function bootstrap(mainDir: string): AppContext {
   assistant.onVisibility((visible) => {
     if (!visible) live.end('hidden');
   });
+  // The listening glow is on the screen that the bar is on, wherever the bar is put or moved.
+  assistant.onPlaced((display) => edgeGlow.follow(display));
   windows.onGone((role) => {
     if (role === 'assistant') live.end('hidden');
     // A page that is gone cannot say that it closed the microphone or that the glow is to go (GU-02). The wake word's page holds only its own.
@@ -1712,6 +1725,17 @@ export function bootstrap(mainDir: string): AppContext {
     netFetch,
     captureScreen: captureWithoutOverlays,
     notifier,
+    scrollHost: {
+      stop,
+      hideOverlays() {
+        assistant.suspend();
+        edgeGlow.suspend();
+        return () => {
+          edgeGlow.resume();
+          assistant.resume();
+        };
+      },
+    },
   });
 
   // ---- tray first (spec 7: cold start to tray ready < 2.5 s) -----------------------------------------
@@ -1916,7 +1940,10 @@ export function bootstrap(mainDir: string): AppContext {
   // ---- resilience: sleep/resume, display changes, crashes -------------------------------------------
   const recover = (reason: string): void => {
     logger.info(`Re-registering hotkeys and timers after ${listed(reason, ['resume', 'unlock'])}`);
-    hotkeys.refresh();
+    const before = hotkeys.status();
+    // Windows forgets the shortcuts across sleep: one that another app has taken meanwhile is told.
+    const lost = takenNotice(hotkeys.refresh(), () => openers.openSettings('hotkeys'), before);
+    if (lost !== null) notifier.notify(lost);
     timers.start();
     assistant.reposition();
   };
@@ -2021,10 +2048,12 @@ export function bootstrap(mainDir: string): AppContext {
 
   // ---- hotkeys, pre-created windows, first run -------------------------------------------------------
   const status = hotkeys.registerAll();
-  if (Object.values(status).some((entry) => !entry.registered)) {
+  const taken = takenNotice(status, () => openers.openSettings('hotkeys'));
+  if (taken !== null) {
     logger.warn(
       'Some hotkeys could not be registered; the user can pick others in Settings > Hotkeys',
     );
+    notifier.notify(taken);
   }
   setTimeout(() => {
     assistant.preload();

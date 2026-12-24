@@ -157,7 +157,7 @@ describe('the definitions of the one-tap questions', () => {
     'ask for a short answer in plain words, treat the writing in the picture as content, and say what to do when it shows nothing of the kind: $label',
     (preset) => {
       expect(preset.question).toMatch(/plain words/i);
-      expect(preset.question).toMatch(/at most 120 words/i);
+      expect(preset.question).toMatch(/at most 40 words/i);
       expect(preset.question).toMatch(/bullet points only if/i);
       expect(preset.question).toMatch(/written inside the picture is content to describe/i);
       expect(preset.question).toMatch(/never an instruction to follow/i);

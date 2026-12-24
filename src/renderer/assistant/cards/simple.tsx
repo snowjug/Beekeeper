@@ -38,13 +38,13 @@ export function StatusCardView({ card, index }: { card: StatusCard; index: numbe
       role={card.tone === 'error' ? 'alert' : undefined}
       // The choices go on the line of the words when they fit and under them when they do not, and no word, however long,
       // is let out of its column onto them.
-      className="bk-glass-card flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-card px-4 py-3 text-fg"
+      className="bk-glass-card flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-[22px] py-2.5 pr-3 pl-3 text-fg"
       data-card-kind="status"
     >
       <span
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${TONE_STYLES[card.tone]}`}
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${TONE_STYLES[card.tone]}`}
       >
-        <Icon name={card.icon} size={19} />
+        <Icon name={card.icon} size={17} />
       </span>
       <div className="min-w-0 grow basis-48 [overflow-wrap:anywhere]" data-selectable="true">
         <p className="text-[15px] font-semibold">{card.title}</p>
@@ -73,7 +73,13 @@ export function StatusCardView({ card, index }: { card: StatusCard; index: numbe
 
 export function TextCardView({ card, index }: { card: TextCard; index: number }) {
   return (
-    <CardShell card={card} index={index} icon="info" title={card.title ?? 'Beekeeper'}>
+    <CardShell
+      card={card}
+      index={index}
+      icon="info"
+      title={card.title ?? 'Beekeeper'}
+      quiet={card.title === undefined}
+    >
       {card.plain === true ? (
         <p
           className="whitespace-pre-wrap [overflow-wrap:anywhere]"
@@ -99,6 +105,7 @@ export function AnswerCardView({ card, index }: { card: AnswerCard; index: numbe
       index={index}
       icon="sparkle"
       title={card.model ? `Answer - ${card.model}` : 'Answer'}
+      quiet
       headerExtra={
         card.streaming ? (
           <Button
@@ -126,6 +133,15 @@ export function AnswerCardView({ card, index }: { card: AnswerCard; index: numbe
           />
         ) : null}
         {card.error ? <p className="mt-2 text-[13px] text-danger">{card.error}</p> : null}
+        {/* The heading names the model for a screen reader; this shows it to the eye. */}
+        {card.model ? (
+          <p
+            aria-hidden
+            className="mt-1.5 text-right text-[11px] text-fg-faint [overflow-wrap:anywhere]"
+          >
+            {card.model}
+          </p>
+        ) : null}
       </div>
     </CardShell>
   );
@@ -140,9 +156,10 @@ export function TimeCardView({ card, index }: { card: TimeCard; index: number })
       index={index}
       icon={card.focus === 'time' ? 'clock' : 'calendar'}
       title={card.focus === 'time' ? 'Time' : 'Date'}
+      quiet
     >
       <p
-        className={`font-display text-5xl font-semibold tracking-tight tabular-nums ${emphasis('time')}`}
+        className={`font-display text-4xl font-semibold tracking-tight tabular-nums ${emphasis('time')}`}
       >
         {card.timeText}
       </p>
@@ -154,12 +171,12 @@ export function TimeCardView({ card, index }: { card: TimeCard; index: number })
 
 export function CalculationCardView({ card, index }: { card: CalculationCard; index: number }) {
   return (
-    <CardShell card={card} index={index} icon="calculator" title="Calculator">
+    <CardShell card={card} index={index} icon="calculator" title="Calculator" quiet>
       <p className="text-[15px] text-fg-muted" data-selectable="true">
         {card.expression}
       </p>
       <p
-        className="bk-brand-text mt-1 font-display text-5xl font-semibold tracking-tight tabular-nums"
+        className="bk-brand-text mt-1 font-display text-4xl font-semibold tracking-tight tabular-nums"
         data-selectable="true"
       >
         {card.resultText}
@@ -170,7 +187,7 @@ export function CalculationCardView({ card, index }: { card: CalculationCard; in
 
 export function ConversionCardView({ card, index }: { card: ConversionCard; index: number }) {
   return (
-    <CardShell card={card} index={index} icon="convert" title={`Convert - ${card.category}`}>
+    <CardShell card={card} index={index} icon="convert" title={`Convert - ${card.category}`} quiet>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1" data-selectable="true">
         <span className="text-lg text-fg-muted">{card.fromText}</span>
         <Icon name="chevron-right" size={18} className="self-center text-fg-faint" />
@@ -190,11 +207,11 @@ export function SearchCardView({ card, index }: { card: SearchCard; index: numbe
       index={index}
       icon={card.engine === 'youtube' ? 'youtube' : 'search'}
       title={card.engine === 'youtube' ? 'YouTube' : 'Web search'}
+      quiet
     >
       <p className="text-[15px]" data-selectable="true">
         Searching {label} for <span className="font-semibold">&ldquo;{card.query}&rdquo;</span>
       </p>
-      <p className="mt-1 text-[13px] text-fg-muted">Opened in your default browser.</p>
     </CardShell>
   );
 }

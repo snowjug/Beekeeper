@@ -61,8 +61,7 @@ function doNotDisturb(ctx: RunContext, focus: Focus | undefined, slots: Slots): 
         ...(slots.durationMs === undefined ? {} : { durationMs: slots.durationMs }),
       }),
     ],
-    speech:
-      'I cannot switch on Do Not Disturb in Windows. Focus mode holds my own notices instead.',
+    speech: 'I cannot switch on Do Not Disturb, but focus mode can hold my notices.',
   };
 }
 

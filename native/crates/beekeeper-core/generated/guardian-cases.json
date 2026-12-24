@@ -1,0 +1,386 @@
+{
+  "matched": [
+    [
+      "Confidential plans",
+      "confidential plans"
+    ],
+    [
+      "Confi​dential plans",
+      "confidential plans"
+    ],
+    [
+      "CONFI­DEN⁠TIAL",
+      "confidential"
+    ],
+    [
+      "Ｃｏｎｆｉｄｅｎｔｉａｌ",
+      "confidential"
+    ],
+    [
+      "pássword ṕin tøken ﬁle ß Đ ł",
+      "password pin token file ss d l"
+    ],
+    [
+      "İstanbul kapı",
+      "istanbul kapi"
+    ],
+    [
+      "Online-Banking | My Account",
+      "online-banking | my account"
+    ],
+    [
+      "बैंक खाता",
+      "बक खत"
+    ],
+    [
+      "ｗｉｄｅ space\ttab",
+      "wide space\ttab"
+    ],
+    [
+      "‮right to left‬",
+      "right to left"
+    ],
+    [
+      "ᴀʙᴄ small capitals Ꜳ",
+      "abc small capitals ꜳ"
+    ],
+    [
+      "égalité",
+      "egalite"
+    ]
+  ],
+  "programs": [
+    [
+      "Google Chrome",
+      [
+        "chrome"
+      ]
+    ],
+    [
+      "chrome",
+      [
+        "chrome"
+      ]
+    ],
+    [
+      "Chrome browser",
+      [
+        "chrome"
+      ]
+    ],
+    [
+      "Word",
+      [
+        "winword"
+      ]
+    ],
+    [
+      "Microsoft Word",
+      [
+        "winstore.app",
+        "winword"
+      ]
+    ],
+    [
+      "VS Code",
+      [
+        "code"
+      ]
+    ],
+    [
+      "Visual Studio Code",
+      [
+        "code"
+      ]
+    ],
+    [
+      "Task Manager",
+      [
+        "taskmgr"
+      ]
+    ],
+    [
+      "Command Prompt",
+      [
+        "cmd"
+      ]
+    ],
+    [
+      "PowerShell 7 (x64)",
+      [
+        "powershell"
+      ]
+    ],
+    [
+      "Git Bash",
+      [
+        "bash"
+      ]
+    ],
+    [
+      "Notepad",
+      [
+        "notepad"
+      ]
+    ],
+    [
+      "Calculator",
+      [
+        "calc",
+        "calculator",
+        "calculatorapp",
+        "win32calc"
+      ]
+    ],
+    [
+      "Paint",
+      [
+        "mspaint"
+      ]
+    ],
+    [
+      "File Explorer",
+      [
+        "explorer"
+      ]
+    ],
+    [
+      "files",
+      [
+        "explorer"
+      ]
+    ],
+    [
+      "Device Manager",
+      [
+        "mmc"
+      ]
+    ],
+    [
+      "Event Viewer",
+      [
+        "mmc"
+      ]
+    ],
+    [
+      "Settings",
+      [
+        "systemsettings"
+      ]
+    ],
+    [
+      "Downloads",
+      []
+    ],
+    [
+      "the Edge app",
+      [
+        "msedge"
+      ]
+    ],
+    [
+      "Spotfy",
+      [
+        "spotify"
+      ]
+    ],
+    [
+      "whatsapp web",
+      []
+    ],
+    [
+      "My Bank",
+      []
+    ],
+    [
+      "",
+      []
+    ]
+  ],
+  "rules": [
+    {
+      "app": "Google Chrome",
+      "title": "Confidential",
+      "access": "never"
+    },
+    {
+      "app": "Word",
+      "title": "pássword",
+      "access": "never"
+    },
+    {
+      "app": "Paint",
+      "access": "never"
+    },
+    {
+      "app": "Task Manager",
+      "access": "never"
+    },
+    {
+      "app": "outlook",
+      "title": "Payroll",
+      "access": "ask"
+    },
+    {
+      "app": "notepad.exe",
+      "title": "​",
+      "access": "never"
+    },
+    {
+      "app": "Control Panel",
+      "access": "never"
+    }
+  ],
+  "windows": [
+    [
+      "chrome",
+      "Confidential - Google Chrome",
+      false,
+      true
+    ],
+    [
+      "chrome",
+      "Confi​dential plans - Google Chrome",
+      false,
+      true
+    ],
+    [
+      "chrome",
+      "Ｃonfidential",
+      false,
+      true
+    ],
+    [
+      "chrome",
+      "Weather - Google Chrome",
+      false,
+      false
+    ],
+    [
+      "chrome",
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA Confidential",
+      true,
+      true
+    ],
+    [
+      "chrome",
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      true,
+      true
+    ],
+    [
+      "CHROME.EXE",
+      "confidential",
+      false,
+      true
+    ],
+    [
+      "msedge",
+      "Confidential",
+      false,
+      false
+    ],
+    [
+      "winword",
+      "My password list - Word",
+      false,
+      true
+    ],
+    [
+      "winword",
+      "My pasśword list",
+      false,
+      true
+    ],
+    [
+      "winword",
+      "Report - Word",
+      false,
+      false
+    ],
+    [
+      "mspaint",
+      "Untitled - Paint",
+      false,
+      true
+    ],
+    [
+      "taskmgr",
+      "Task Manager",
+      false,
+      true
+    ],
+    [
+      "outlook",
+      "Payroll - Outlook",
+      false,
+      false
+    ],
+    [
+      "notepad",
+      "anything",
+      false,
+      true
+    ],
+    [
+      "keepassxc",
+      "vault",
+      false,
+      true
+    ],
+    [
+      "powershell",
+      "Windows PowerShell",
+      false,
+      true
+    ],
+    [
+      "explorer",
+      "Documents",
+      false,
+      false
+    ],
+    [
+      "explorer",
+      "Control Panel",
+      false,
+      true
+    ],
+    [
+      "explorer",
+      "All Control Panel Items",
+      false,
+      true
+    ],
+    [
+      "explorer",
+      "Programs - File Explorer",
+      false,
+      true
+    ],
+    [
+      "explorer",
+      "Control Panel\\Network and Internet",
+      false,
+      true
+    ],
+    [
+      "explorer",
+      "My Programs",
+      false,
+      false
+    ],
+    [
+      "explorer",
+      "Downloads",
+      false,
+      false
+    ],
+    [
+      "control",
+      "Settings",
+      false,
+      true
+    ]
+  ]
+}

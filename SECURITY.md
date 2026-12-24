@@ -447,6 +447,11 @@ architecture is built around "renderers cannot do anything the main process has 
   counts, and what comes back from an earlier count (a microphone, a recognised text, an answer, the end of a speech) is
   dropped. The tests that hold this cover the order of the events with fakes; they do not stand in for the microphone or
   the voice of a real PC.
+- **Scroll capture scrolls only the window under your screenshot, and only when you ask.** Capture Studio's **Scroll capture** turns the mouse wheel (`SendInput`) over the window that the screenshot shows on top (never
+  another one that has its place later), and takes that window's part of the screen again and again. It is refused for a program that is never touched and for one that cannot be named, and with **Black out sensitive programs** on such programs are
+  painted over in every picture. Before every turn of the wheel the window must be the one under the pointer and in front. It stops at the end of the page, on Esc, on the emergency stop, when you move the mouse or
+  press a key or a mouse button, and when another window comes over the middle or takes the keys. To see that, it asks Windows every 20 ms while it scrolls whether any key or button is down (`GetAsyncKeyState`); which key is not kept or logged. The pointer is put back where it was unless
+  you have moved it. The pictures stay in memory; only the long picture is saved and copied as any screenshot is.
 - **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
   that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
   Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The main process sends
@@ -734,7 +739,8 @@ architecture is built around "renderers cannot do anything the main process has 
   be had makes the step ask, and then no app is opened for the name, whatever the answer was, since none was checked: the
   page of that name is still held to the rules for the browser). An app that is closed by a name is held to the programs
   that the name comes to, and not to the name: a name that is the start of the name of a password manager, or that ends
-  the title of a window of a shell, is a request to close that program, so the windows are listed and matched as the
+  the title of its window, is a request to close that program (a terminal, a browser or File Explorer is never taken by a
+  title, since closing it ends every tab or folder window in it), so the windows are listed and matched as the
   closing will match them before Guardian is asked, every program that would be closed is held to your rules and to the
   list of programs that are never touched (the question to force the app is about the same programs), and the closing,
   politely or by force, ends those processes (the same id and the same name) and no others: when the name has come to mean
@@ -1587,14 +1593,14 @@ architecture is built around "renderers cannot do anything the main process has 
   clipboard before you say yes.
 - **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in
   (`src/main/hive/tools/windows/service.ts`), which is also what a task's tool will end in. "This window" is the window that was in front when the bar was opened: it is asked of Windows
-  (`GetForegroundWindow`) in the same turn in which the bar is told to show, before it takes its place, only while the switch is on, and kept in memory for ten minutes; a window that cannot be told,
+  (`GetForegroundWindow`) in the same turn in which the bar is told to show, before it takes its place, at every opening of the bar, whether the switch is on or not (as "close this window", below, needs no switch), and kept in memory for ten minutes; a window that cannot be told,
   Beekeeper's own windows and its own process, the desktop (the shell's "Program Manager"), a window with no title, one that is smaller than 100 by 50 pixels, one that is always on top or lets every click
   through, and one of a program that cannot be named are never arranged, and a request about "this window" that cannot be answered is refused and moves no other window in its place. What is read of a window is
   its handle, its process, the name of its program, its title (to match a name that was said, and never kept, shown or logged), its frame and its state. Placement uses the asynchronous calls of Windows
   (`SetWindowPos` with `SWP_ASYNCWINDOWPOS`, `ShowWindowAsync`), and putting a window back, which has no such call, uses `SetWindowPlacement` through the asynchronous call of koffi, on a worker thread that is
   waited for a second and a half at most (and for no more than three such calls at once, which is what Node's own threads leave to it), so that a window that hangs can never keep the main process, which runs the
   emergency stop, from answering; the result is read again (a window that did not land is asked once more, with its borders measured again, as a monitor with another scaling has others) and a
-  window that did not end up where it was put is said so, not claimed; a handle that belongs to another process than the one that was looked at is left alone (asked again before every look at the window and every call that changes it, as the waits between the calls may have let the window close and Windows give its handle to a window of another program: such a window is not looked at, moved or put back, and the answer is that it is not the same one), a window that Beekeeper remembers (to put it back, or that focus keeps out of the way) also carries a property of its own (`BeekeeperWindowMark`, a counter of no meaning, taken off when the window is forgotten), so that a new window of the same program that is given the handle of a closed one is told from it (a window that takes no property is told by its handle and process), asking a window to go to the monitor that it is on changes nothing, and a program that runs as administrator
+  window that did not end up where it was put is said so, not claimed; a handle that belongs to another process than the one that was looked at is left alone (asked again before every look at the window and every call that changes it, as the waits between the calls may have let the window close and Windows give its handle to a window of another program: such a window is not looked at, moved or put back, and the answer is that it is not the same one), a window that Beekeeper remembers (the one noted in front, one to put back, or one that focus keeps out of the way) also carries a property of its own (`BeekeeperWindowMark`, a counter of no meaning, taken off when the window is forgotten), so that a new window of the same program that is given the handle of a closed one is told from it (a window that takes no property is told by its handle and process), asking a window to go to the monitor that it is on changes nothing, and a program that runs as administrator
   refuses and is told as refused. The switch of Settings > Tools, read-only mode and the emergency stop are looked at again right before each window is changed, as any of them may have come since the request began, and a request
   that is under way (arranging or putting back) is ended at once when the switch is turned off or read-only mode is turned on: what it had done stands, and the windows that it had not reached are left as they are and said
   to be (the ones that a putting back had not reached stay on the list, and are put back when read-only mode is off). What was moved is written down with how every window stood before and after (the raw
@@ -1603,8 +1609,11 @@ architecture is built around "renderers cannot do anything the main process has 
   moved again. Read-only mode refuses the arrangement and the undo. The words of the answers name programs, never titles. The direct commands of the bar do not apply Guardian's never-touch list or the rules for
   apps (as no direct command does: they are the words of the user); a task arranges windows with the tool `arrange_windows` (`src/main/hive/tools/pcTools.ts`), which names the programs by their files, so that Guardian's never-touch list and the
   rules for apps are held to them at the question, and again at each window right before it is changed (by the title that it has right then, read again, as a tab of a browser may have changed since the windows were listed; a title that cannot be read is not known, and a rule for a title holds; there a Never touch rule also holds when it calls the app as Windows shows it, "Google Chrome", which the question's own check does not), and by the adapter before each call to Windows that changes it, after whatever it waited for (a restore, an earlier try), so that a program set to Never touch after the question is left alone from then on (c-adv 105900 F1, c-wire 115906 F1, c-sec 122618 F1), and asks Guardian for its own step (`window.arrange`, low, asked like any step that changes something); it has no "this window" and no undo, and the moves of one task are put back by one "put my windows
-  back". What it does not do: it does not close, focus, type into or click a window, it does not see a window of another desktop or a minimized one (it lists the windows that can be
+  back". What arranging does not do: it does not close, focus, type into or click a window ("close this window" and "switch to" are the commands below), it does not see a window of another desktop or a minimized one (it lists the windows that can be
   seen), and it does not move a window that Windows keeps from being moved. What `npm run verify:windows` checks of it passes on a Windows runner; the rest has not been tried on Windows.
+- **The bar's commands "close this window", "switch to …" and the media controls.** They are direct commands of the bar: no task and no model is offered them, they need no switch, read-only mode refuses them, and, like every direct command, they do not apply Guardian's never-touch list or the rules for apps.
+  "Close this window" posts `WM_CLOSE` (`PostMessageW`), as the window's close button does (a program with unsaved work asks; nothing is forced or ended), to the window that had the keys when the bar was opened, always on top or not, and to no other: it is refused when that window is gone or was replaced by a new one with its handle (the mark tells), takes no mark (a program that runs as administrator), is Beekeeper's own, or is the desktop or the taskbar. "Switch to <name>" gives the keys (`SetForegroundWindow`) to a window of the program
+  that was named (the names of programs before the titles of windows), restoring a minimized one as it was; a window that is hidden in the tray or on another desktop is left where it is, and the picked window is checked again right before it is given the keys (by its mark, or by its title when it takes none). "Play" and "pause" run `resources/scripts/media-session.ps1` (by `-File`, with one of those two actions), which asks the media session of Windows; "stop the music", "next song" and "previous song" press the media key (`SendInput`). Unit-tested against fakes; not tried by hand.
 - **Everyday tools (HiveTools): workspaces.** A workspace is a name for at most 8 items that open together: a program (by name, with an optional place for its window), a file (by a full path of a drive) and a web page
   (https only, no name and password in it). It has its own switch (Settings > Tools > Start workspaces, off), not the one of arranging windows, and is ended by one service
   (`src/main/hive/tools/workspaces/service.ts`) that the bar and the page of Settings end in, which looks at the switch and at read-only mode again right before each item is opened, gives every call the signal of a
@@ -1818,6 +1827,69 @@ architecture is built around "renderers cannot do anything the main process has 
   launcher tells the model which installed app matched the name that the model sent, and the daily briefing of `local-info` asks the weather service for the place that the user set. A bee of the user does not
   widen what the user allowed: every step of it is
   put to Guardian, a step that it may not take is refused before anyone is asked, and "ask before each step" still asks.
+
+## The Rust app (`native/`)
+
+A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The installer does not ship it yet
+(`native/PARITY.md`). Its boundary:
+
+- The page calls one command, which checks the channel against the window's role with the same table as the Electron app
+  and refuses channels that are not ported. It does not run the zod schemas: each handler reads only the fields that it
+  uses, and `app:log` keeps the schema's bounds and writes only a failure's listed words.
+- Of Tauri itself the page may only listen to events.
+- The bar and the glow go only to the app's own pages and open no window; their CSP allows only the app's own scripts
+  and connections, and no form.
+- The listening glow is a second window, over the whole screen and above the others, shown only while the bar listens
+  (a debug build can show it with the bar, `BEEKEEPER_GLOW_DEMO`). Clicks pass through it, it never takes the keyboard,
+  and only its light is drawn: everywhere else it is transparent. It may only hear its state.
+- It reads the Electron app's settings file and the speech model it downloaded, checked against the pinned checksum,
+  and writes nothing there. It reads the settings again within a second of a change; while another program holds the
+  file, what was read before stands, and at start the locked settings (microphone off) stand for it.
+- It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
+  or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
+- Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
+  that the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed, at
+  most a minute of it, and is not kept or written anywhere.
+- The bar's page records only while the microphone is allowed; it is given no camera and no screen. Switching the
+  microphone off hides the bar and loads its page anew, which ends a recording.
+- Dictation types only into the window that had the keyboard when it started, never into Beekeeper or an elevated
+  window, stops when that changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what
+  it may not type is left on the clipboard (nothing once the microphone is off). On X11, an elevated window is one of a
+  program of root's or another user's, one whose user cannot be read, or a polkit, pkexec, gksu or kdesu prompt; a
+  shell that `sudo` started inside your own terminal is not told apart. Esc and the pill's button end it.
+- It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries), a website
+  of its list of known sites by name, or the http(s) address that a request names ("open example.com").
+- It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
+  program of the system. One that stays open is ended only after a yes within two minutes, and never in read-only mode.
+  "Close this window" asks only the window that was in front when the bar was opened (kept for ten minutes), never the
+  desktop or the taskbar, to close as its close button does; "switch to" only brings a window forward.
+- "Pause", "next song" and the like press the system's media keys or ask the player that runs (Windows' media session,
+  `playerctl`, Spotify or Music on macOS).
+- It shuts down, restarts or puts the PC to sleep only after a yes within two minutes, and then ten seconds later, so
+  that the card's Cancel, Esc or "stop" can still end it. The Recycle Bin is emptied only after such a yes. Neither is
+  done in read-only mode.
+- A screenshot is taken only when a request or the Studio's "New capture" asks for one, of the screen under the pointer,
+  with Beekeeper's own windows left out, and saved as a new file in Pictures/Beekeeper (never over another); nothing is
+  sent anywhere. "New capture" keeps the picture in memory alone when "Save automatically" is off, unless "Open
+  Capture Studio" and "Copy automatically" are both off, as then it would be lost. The card's buttons
+  open or show only files of that folder, and read-only mode, Esc or "stop" (for "New capture", closing the Studio too)
+  keep a picture from being written. None is taken while "Black out sensitive programs" is on, which this version cannot
+  do yet.
+- Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into
+  Pictures/Beekeeper (an edit never over the picture as taken), and move those files to the bin.
+- "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
+  window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
+  editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be
+  there when a title cannot be read in full), is refused while "Black out sensitive programs" or read-only mode is on,
+  and Esc, "stop", a key, a mouse button or moving the mouse ends it. Read-only mode that comes on while it scrolls ends
+  it too: what was scrolled is only shown, neither saved nor copied. A rule or the blackout switched on meanwhile stops
+  it as well: nothing is turned or taken after that.
+- Esc or "stop" ends everything under way, and a newer request ends the request before it: nothing more is opened,
+  closed or changed for it, and a helper that runs for it is ended. What you said yes to (a force close, a shutdown's
+  countdown) goes on until Esc, "stop" or its Cancel; a newer request does not end it.
+- Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
+  held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
+  questions on this PC" on, a request that no command reads is not sent to a search engine either.
 
 ## Dependencies
 

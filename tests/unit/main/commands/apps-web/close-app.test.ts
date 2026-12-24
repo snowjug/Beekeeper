@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { closeAppCommand } from '@main/commands/apps-web/close-app';
+import { readExactly } from '@main/commands/text';
 import { SystemError, type CloseAppResult } from '@main/system/types';
 import { createHarness, match, runCommand, scoreOf, slotsOf } from './support';
 
@@ -55,6 +56,10 @@ describe('close-app matching', () => {
     'close that',
     'close this window',
     'close the window',
+    // The "window" is taken off the name before it is judged: these would close any window with the word in its title.
+    'close the current window',
+    'close the active window',
+    'close the focused window',
     'close all windows',
     'close everything',
     'close this tab',
@@ -88,6 +93,31 @@ describe('close-app run', () => {
     expect(result.autoCloseMs).toBe(1500);
   });
 
+  it('asks for only an app of exactly that name when the words were said aloud', async () => {
+    const closeApp = vi.fn(() =>
+      Promise.resolve<CloseAppResult>({ status: 'closed', processes: [process('chrome')] }),
+    );
+    const harness = createHarness({ system: { closeApp } });
+    const heard = readExactly(true, () => match(closeAppCommand, 'close chrome'));
+    await runCommand(closeAppCommand, heard?.slots ?? { query: '' }, harness);
+
+    expect(closeApp).toHaveBeenCalledWith('chrome', { exact: true, signal: harness.ctx.signal });
+  });
+
+  it.each(['crow', 'crome'])(
+    'calls the heard name %j by what was heard, not by the app it sounds like',
+    async (query) => {
+      const harness = createHarness({
+        system: { closeApp: () => Promise.resolve({ status: 'not-running', processes: [] }) },
+      });
+      const result = await runCommand(closeAppCommand, { query, heard: true }, harness);
+
+      expect(result.cards[0]).toMatchObject({
+        title: `${query.charAt(0).toUpperCase()}${query.slice(1)} isn't running`,
+      });
+    },
+  );
+
   it('uses the friendly app name from the alias table', async () => {
     const harness = createHarness({
       system: {
@@ -108,6 +138,46 @@ describe('close-app run', () => {
       title: "Google Chrome isn't running",
     });
     expect(result.speech).toBe("Google Chrome isn't running.");
+  });
+
+  it('closes its own settings window by the names that open it, and else the app', async () => {
+    const closeApp = vi.fn(() =>
+      Promise.resolve<CloseAppResult>({ status: 'not-running', processes: [] }),
+    );
+    const harness = createHarness({ system: { closeApp } });
+    harness.ui.closeSettings.mockReturnValue(true);
+    for (const text of ['close settings', 'close the settings window', 'close my dashboard']) {
+      const result = await runCommand(
+        closeAppCommand,
+        slotsOf(closeAppCommand, text) ?? { query: '' },
+        harness,
+      );
+      expect(result.speech).toBe('Closed settings.');
+    }
+    expect(closeApp).not.toHaveBeenCalled();
+
+    // Windows' own Settings keeps its names, and so does a task, which names the processes it was asked about.
+    await runCommand(closeAppCommand, { query: 'windows settings' }, harness);
+    await runCommand(closeAppCommand, { query: 'settings', only: [] }, harness);
+    await runCommand(
+      closeAppCommand,
+      slotsOf(closeAppCommand, 'close the settings app') ?? { query: '' },
+      harness,
+    );
+    expect(closeApp).toHaveBeenCalledTimes(3);
+    expect(closeApp).toHaveBeenLastCalledWith('settings app', { signal: harness.ctx.signal });
+    for (const name of ['dashboard app', 'preferences app']) {
+      await runCommand(
+        closeAppCommand,
+        slotsOf(closeAppCommand, `close the ${name}`) ?? { query: '' },
+        harness,
+      );
+      expect(closeApp).toHaveBeenLastCalledWith(name, { signal: harness.ctx.signal });
+    }
+
+    harness.ui.closeSettings.mockReturnValue(false);
+    await runCommand(closeAppCommand, { query: 'settings' }, harness);
+    expect(closeApp).toHaveBeenLastCalledWith('settings', { signal: harness.ctx.signal });
   });
 
   it('asks before force closing and only then kills', async () => {

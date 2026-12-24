@@ -129,7 +129,7 @@ describe('Capture Studio section', () => {
     const { h } = await mount();
     const folder = screen.getByRole('textbox', { name: 'Screenshots folder' });
     expect(folder).toHaveAttribute('placeholder', 'Pictures\\Beekeeper');
-    expect(screen.getByText(/Leave it empty to use Pictures\\Beekeeper/)).toBeInTheDocument();
+    expect(screen.getByText('Empty: Pictures\\Beekeeper.')).toBeInTheDocument();
 
     await user.type(folder, 'Screenshots');
     await user.tab();
@@ -196,7 +196,7 @@ describe('Capture Studio section', () => {
     for (const title of ['Edit', 'Pin to screen', 'Copy', 'Share', 'Save', 'Photo assist']) {
       expect(within(steps).getByText(title)).toBeInTheDocument();
     }
-    expect(within(steps).getByText(/hide sensitive information/)).toBeInTheDocument();
+    expect(within(steps).getByText('Reads text, hides card numbers.')).toBeInTheDocument();
     h.stop();
   });
 
@@ -207,7 +207,7 @@ describe('Capture Studio section', () => {
         view.voice.earcons = false;
       }),
     });
-    expect(screen.getByText(/Sound effects are off, so you will not hear it/)).toBeInTheDocument();
+    expect(screen.getByText('Sound effects are off.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open Voice' }));
     expect(h.controller.store.getState().section).toBe('voice');
     h.stop();

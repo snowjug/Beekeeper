@@ -1,5 +1,6 @@
 import type { CommandResult } from '@shared/cards';
-import { matchLeadingVerb } from '../text';
+import { GREETING, NOW } from '../engine';
+import { matchLeadingVerb, normalizeInput, readsExactly } from '../text';
 import { findClockTime, formatClock, formatDuration } from '../timeparse';
 import {
   defineCommand,
@@ -10,6 +11,7 @@ import {
 } from '../types';
 import {
   ALARM_NOUN,
+  atPhrase,
   cancelResult,
   isExactNoun,
   listResult,
@@ -33,7 +35,14 @@ const MAX_ALARM_MS = 366 * 24 * 60 * 60 * 1000;
 type AlarmSlots =
   ManageIntent | { at: number; repeating?: true } | { problem: 'missing-time'; day?: string };
 
+/** An alarm that rang chimed once: "stop the alarm" and "snooze" ask for nothing that is left to do. */
+const QUIET =
+  /^(?:(?:stop|silence|dismiss|shut off) (?:the |my |this |that )?alarm|(?<snooze>snooze(?: (?:the |my |this )?alarm)?))$/;
+
 const SET_VERBS = ['set', 'create', 'add', 'make', 'schedule', 'new', 'put', 'start'];
+/** What may stand before "alarm" in a heard request that has no "set", besides its time. */
+const LEAD_WORD =
+  /^(?:a|an|the|my|new|another|daily|early|morning|evening|today|tomorrow|tonight|\d+)$/;
 /** "stop" is left out on purpose: it silences a ringing alarm and must not delete the next one. */
 const CANCEL_VERBS = ['cancel', 'delete', 'remove', 'clear', 'discard', 'turn off', 'switch off'];
 
@@ -47,8 +56,14 @@ interface AlarmLead {
   explicit: boolean;
 }
 
+/** Whether the words before "alarm" only say which one: its time, as the clock is read, and words such as "a" or "daily". */
+function saysWhichAlarm(words: readonly string[], now: Date): boolean {
+  const time = new Set(findClockTime(words, now, { ambiguousHours: 'morning' })?.consumed);
+  return words.every((word, at) => time.has(at) || LEAD_WORD.test(word));
+}
+
 /** "set an alarm ...", "7 am alarm", "wake me up ...": where the sentence introduces an alarm. */
-function leadingAlarm(text: string, tokens: readonly string[]): AlarmLead | null {
+function leadingAlarm(text: string, tokens: readonly string[], now: Date): AlarmLead | null {
   const wake = matchLeadingVerb(text, ['wake']);
   if (wake !== null && (tokens[1] === 'me' || tokens[1] === 'up')) {
     let from = 1;
@@ -65,6 +80,9 @@ function leadingAlarm(text: string, tokens: readonly string[]): AlarmLead | null
     if (ALARM_NOUN.singular.has(tokens[at] ?? '')) nounAt = at;
   }
   if (nounAt < 0) return null;
+  // Heard with no "set" to lead it, only words that say which alarm may stand before "alarm" ("seven am alarm"): another
+  // sentence that has the word in it ("sat an alarm ...") sets none.
+  if (readsExactly() && verb === null && !saysWhichAlarm(tokens.slice(0, nounAt), now)) return null;
   const clock = tokens[nounAt + 1] === 'clock' ? 1 : 0;
   return {
     from: nounAt + 1 + clock,
@@ -90,7 +108,7 @@ function matchAlarm(input: NormalizedInput, ctx: ParseContext): CommandMatch<Ala
     return { slots: manage, score: manage.action === 'cancel' ? 0.93 : 0.9 };
   }
 
-  const lead = leadingAlarm(text, tokens);
+  const lead = leadingAlarm(text, tokens, ctx.now);
   if (lead === null) return matchAnswer(input, ctx);
 
   const options = { ambiguousHours: 'morning' } as const;
@@ -137,7 +155,7 @@ function setAlarm(slots: { at: number; repeating?: true }, ctx: RunContext): Com
       ctx,
       'That time has already passed',
       'Try a later time, or say "tomorrow at 7 am".',
-      'That time has already passed. What time should I set the alarm for?',
+      'That time has passed; what time instead?',
     );
   }
   if (slots.at - now > MAX_ALARM_MS) {
@@ -154,12 +172,35 @@ function setAlarm(slots: { at: number; repeating?: true }, ctx: RunContext): Com
   const title = `Alarm set for ${formatClock(when, ctx.now)}`;
   const detail =
     slots.repeating === true
-      ? `In ${formatDuration(record.endsAt - now)}. Repeating alarms are not supported yet, so it rings once.`
+      ? `In ${formatDuration(record.endsAt - now)}. Once only.`
       : `In ${formatDuration(record.endsAt - now)}`;
   return {
     cards: [statusCard(ctx, { tone: 'success', icon: 'alarm', title, detail })],
     speech: title,
     autoCloseMs: 3500,
+  };
+}
+
+/**
+ * The answer to "stop the alarm" and "snooze", which no command claims (a stop must not delete the next alarm): given when nothing else takes the words, so that they go to no model, no task
+ * and no search. Null for other words.
+ */
+export function answerToRungAlarm(words: string, ctx: RunContext): CommandResult | null {
+  const said = normalizeInput(words).text.replace(GREETING, '').replace(NOW, '');
+  const quiet = QUIET.exec(said);
+  if (quiet === null) return null;
+  const snooze = quiet.groups?.['snooze'] !== undefined;
+  const next = ctx.services.timers.list().find((record) => record.type === 'alarm');
+  const title = snooze ? "I can't snooze" : 'No alarm is ringing';
+  const detail = snooze
+    ? 'Say "set an alarm in 10 minutes" instead.'
+    : next === undefined
+      ? 'Say "set an alarm for 7 am" to add one.'
+      : `Your next alarm is ${atPhrase(new Date(next.endsAt), ctx.now)}. Say "cancel the alarm" to turn it off.`;
+  return {
+    cards: [statusCard(ctx, { tone: 'neutral', icon: 'alarm', title, detail })],
+    speech: snooze ? `${title}. ${detail}` : `${title}.`,
+    autoCloseMs: 5000,
   };
 }
 
@@ -180,7 +221,7 @@ export const alarmCommand = defineCommand<AlarmSlots>({
     if ('action' in slots) {
       return slots.action === 'list'
         ? listResult(ctx, ALARM_NOUN)
-        : cancelResult(ctx, ALARM_NOUN, slots.target);
+        : cancelResult(ctx, ALARM_NOUN, slots.target, slots.ask);
     }
     if ('problem' in slots) {
       return {

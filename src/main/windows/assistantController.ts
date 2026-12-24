@@ -48,10 +48,12 @@ export interface AssistantControllerDeps {
 export class AssistantController {
   private visible = false;
   private pinned = false;
+  private woken = false;
   private suspended = false;
   private shownAt = 0;
   private hideTimer: NodeJS.Timeout | null = null;
   private readonly visibilityListeners = new Set<(visible: boolean) => void>();
+  private readonly placedListeners = new Set<(display: Display) => void>();
   /** The holds of the blur that have not ended. */
   private holds = 0;
   /** Until when a loss of focus is still taken for the doing of a window that was changed, after the last hold ended. */
@@ -74,9 +76,22 @@ export class AssistantController {
     for (const listener of this.visibilityListeners) listener(visible);
   }
 
+  /** Calls `listener` with the bar's screen each time the bar is put on one or moved (the listening glow goes with it). */
+  onPlaced(listener: (display: Display) => void): void {
+    this.placedListeners.add(listener);
+  }
+
+  private notifyPlaced(): void {
+    if (this.placedListeners.size === 0) return;
+    const display = this.display();
+    if (display) for (const listener of this.placedListeners) listener(display);
+  }
+
   /** Creates the hidden window early. Safe to call repeatedly. */
   preload(): void {
     const win = this.deps.windows.ensure('assistant');
+    // Also a move that is not Beekeeper's (Windows moves the window in front with Win+Shift+arrow).
+    if (win.listenerCount('move') === 0) win.on('move', () => this.notifyPlaced());
     if (win.listenerCount('blur') === 0) {
       win.on('blur', () => {
         if (this.deps.hideOnBlur === false) return;
@@ -130,6 +145,12 @@ export class AssistantController {
     return this.visible;
   }
 
+  /** The screen that the bar is on while it is up, for what goes with it (the listening glow). */
+  display(): Display | null {
+    const win = this.deps.windows.get('assistant');
+    return this.visible && win ? screen.getDisplayMatching(win.getBounds()) : null;
+  }
+
   isPinned(): boolean {
     return this.pinned;
   }
@@ -153,11 +174,20 @@ export class AssistantController {
     this.clearHideTimer();
     this.visible = true;
     this.pinned = false;
+    this.woken = event.source === 'wake';
     this.shownAt = Date.now();
     win.show();
     win.focus();
     this.deps.windows.send('assistant', 'assistant:show', event);
     this.notifyVisibility(true);
+    this.notifyPlaced();
+  }
+
+  /** Whether the wake word opened the bar and no request has been made since: true once, for the request that asks. */
+  takeWake(): boolean {
+    const woken = this.woken;
+    this.woken = false;
+    return woken;
   }
 
   private beforeShow(): void {
@@ -237,6 +267,7 @@ export class AssistantController {
     const bounds = computeAssistantBounds(toDisplayLike(displayUnderCursor()));
     win.setBounds(bounds);
     win.setBounds(bounds);
+    this.notifyPlaced();
   }
 
   private finishHide(): void {

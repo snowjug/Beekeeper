@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useRef, type KeyboardEvent, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import { IconButton } from '@renderer/components/Button';
 import { Orb } from '@renderer/components/Orb';
 import { Waveform } from '@renderer/components/Waveform';
 import { spring } from '@renderer/motion/tokens';
 import { useController } from './context';
+import { Heard } from './Heard';
 import { LiveWords } from './live/LiveWords';
 import { PALETTE_LIST_ID, PaletteList, paletteOptionId } from './palette/PaletteList';
 import { shownPalette, useAssistantStore } from './store';
@@ -18,7 +19,10 @@ export interface InputBarProps {
   onToggleConversation: () => void;
 }
 
-/** Orb + text field + mic / conversation / history / settings / pin buttons (spec 4.1: text input always available). */
+/**
+ * The pill: the orb, one field where the words you speak or type show, the microphone, and the other
+ * controls behind "More" (spec 4.1: text input always available). No box is drawn inside it.
+ */
 export function InputBar({ levelRef, onToggleListening, onToggleConversation }: InputBarProps) {
   const controller = useController();
   const input = useAssistantStore((state) => state.input);
@@ -31,6 +35,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   const live = useAssistantStore((state) => state.live);
   // The microphone of a live conversation is one that is on.
   const micOpen = listening || live?.state === 'on';
+  const spoken = micOpen || live !== null;
   const pending = useAssistantStore((state) => state.pending);
   const pinned = useAssistantStore((state) => state.pinned);
   const privateSession = useAssistantStore((state) => state.privateSession);
@@ -39,9 +44,19 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   const showCount = useAssistantStore((state) => state.showCount);
   const focusLost = useAssistantStore((state) => state.focusLost);
   const field = useRef<HTMLInputElement>(null);
+  const [more, setMore] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+
+  /** A choice from "More" closes it, as a menu would, and the keyboard stays on "More". */
+  const choose = (action: () => void): void => {
+    setMore(false);
+    moreButton.current?.focus();
+    action();
+  };
 
   useEffect(() => {
     if (showCount > 0) field.current?.focus();
+    setMore(false);
   }, [showCount]);
 
   // What held the focus went away: the input takes it, unless what came in its place (an approval, a question) did.
@@ -71,149 +86,205 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
     }
   };
 
+  const hint =
+    live !== null
+      ? live.state === 'connecting'
+        ? 'Connecting…'
+        : 'Live'
+      : listening
+        ? 'Listening'
+        : pending
+          ? 'Working…'
+          : conversation
+            ? 'Conversation'
+            : privateSession
+              ? 'Private'
+              : 'Ask anything';
+
+  const hasWords = transcript.partial !== '' || transcript.final !== '';
+
   return (
-    <div className="border-t border-line/70">
+    <div className="flex flex-col gap-2.5">
       {rows === null ? null : (
-        <PaletteList
-          items={rows.items}
-          pick={rows.pick}
-          stale={stale}
-          onRun={(item) => void controller.runRow(item)}
-        />
+        <div className="bk-float overflow-hidden rounded-[22px] pb-2">
+          <PaletteList
+            items={rows.items}
+            pick={rows.pick}
+            stale={stale}
+            onRun={(item) => void controller.runRow(item)}
+          />
+        </div>
       )}
       {paletteOn ? (
         <p className="sr-only" role="status" aria-live="polite">
           {open ? `${rows.items.length} ${rows.items.length === 1 ? 'match' : 'matches'}` : ''}
         </p>
       ) : null}
-      <AnimatePresence initial={false}>
-        {micOpen || live !== null ? (
-          <motion.div
-            key="listening"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={spring.soft}
-            className="overflow-hidden px-5 pt-3"
-          >
-            <Waveform levelRef={levelRef} active={micOpen} height={44} />
-            <div className="min-h-[30px] pt-1 pb-1">
-              {live === null ? (
+
+      <div className="relative" data-listening={spoken || undefined}>
+        {spoken ? (
+          <>
+            <div className="bk-halo" aria-hidden>
+              <div className="bk-ring" />
+            </div>
+            <div className="bk-ring" aria-hidden />
+          </>
+        ) : null}
+        {/* The ring of the keyboard is drawn round the pill, not as a box inside it (c-ui 232113 F3). The ring of colour reaches 2px past
+            the pill while it listens: the two sit flush and read as one ring, not as a frame round a frame. */}
+        <div
+          data-pill
+          className="bk-float relative flex min-h-16 items-center gap-2 rounded-[32px] py-2 pr-2.5 pl-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-[color:var(--bk-focus)]"
+        >
+          <div className="bk-orb">
+            <Orb state={orb} size={30} levelRef={levelRef} pulseSignal={pulse} decorative />
+          </div>
+
+          {/* The field and what is heard share one cell, so the pill grows with the words and typing still works. The words of a live conversation have a row of their own above the field, so that a click on the field reaches it. */}
+          <div className="grid min-w-0 flex-1 items-center pl-1.5">
+            <input
+              ref={field}
+              value={input}
+              onChange={(event) => {
+                if (listening || live !== null) onToggleListening();
+                setInput(event.target.value);
+                controller.typed(event.target.value);
+              }}
+              onKeyDown={onKeyDown}
+              {...(paletteOn
+                ? {
+                    role: 'combobox',
+                    'aria-autocomplete': 'list',
+                    'aria-expanded': open,
+                    'aria-controls': open ? PALETTE_LIST_ID : undefined,
+                    'aria-activedescendant': picked < 0 ? undefined : paletteOptionId(picked),
+                  }
+                : {})}
+              placeholder={hint}
+              aria-label="Ask Beekeeper"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={2000}
+              className={`h-11 w-full bg-transparent text-[17px] text-fg placeholder:text-fg-faint focus:outline-none ${live !== null ? '[grid-area:2/1]' : '[grid-area:1/1]'} ${live === null && listening ? 'opacity-0' : ''}`}
+            />
+            {live !== null ? (
+              <div className="[grid-area:1/1] min-w-0 py-1">
+                <LiveWords
+                  text={
+                    live.words ||
+                    (live.state === 'connecting'
+                      ? 'Connecting…'
+                      : `Your voice goes to ${live.host ?? 'the service'}.`)
+                  }
+                />
+              </div>
+            ) : listening ? (
+              <Heard>
+                {hasWords ? null : (
+                  <Waveform levelRef={levelRef} active={micOpen} height={36} bars={32} />
+                )}
                 <Transcript
                   partial={transcript.partial}
                   final={transcript.final}
                   listening={listening}
                 />
-              ) : (
-                <LiveWords
-                  text={
-                    live.words ||
-                    (live.state === 'connecting'
-                      ? 'Connecting the live conversation...'
-                      : `Live: talk any time. Your voice goes to ${live.host ?? 'the service'}.`)
+              </Heard>
+            ) : pending ? (
+              <div
+                className="bk-working pointer-events-none self-end [grid-area:1/1]"
+                aria-hidden
+              />
+            ) : null}
+          </div>
+
+          {privateSession ? (
+            <IconButton
+              icon="lock"
+              label="End the private session"
+              active
+              aria-pressed
+              onClick={() => void controller.togglePrivate()}
+            />
+          ) : null}
+          {conversation || live !== null ? (
+            <IconButton
+              icon="volume"
+              label={live !== null ? 'End the live conversation' : 'End the voice conversation'}
+              active
+              aria-pressed
+              onClick={onToggleConversation}
+            />
+          ) : null}
+          <AnimatePresence initial={false}>
+            {more ? (
+              <motion.div
+                key="more"
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 'auto', opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                transition={spring.soft}
+                className="flex shrink-0 items-center overflow-hidden"
+              >
+                {conversation || live !== null ? null : (
+                  <IconButton
+                    icon="volume"
+                    label="Start a voice conversation"
+                    aria-pressed={false}
+                    onClick={() => choose(onToggleConversation)}
+                  />
+                )}
+                {privateSession ? null : (
+                  <IconButton
+                    icon="lock"
+                    label="Start a private session"
+                    aria-pressed={false}
+                    onClick={() => choose(() => void controller.togglePrivate())}
+                  />
+                )}
+                <IconButton
+                  icon="history"
+                  label="History"
+                  active={view === 'history'}
+                  onClick={() =>
+                    choose(
+                      () =>
+                        void (view === 'history'
+                          ? controller.closeHistory()
+                          : controller.openHistory()),
+                    )
                   }
                 />
-              )}
-            </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-
-      <div className="flex items-center gap-2.5 px-3.5 py-3">
-        <button
-          type="button"
-          onClick={onToggleListening}
-          aria-label={micOpen ? 'Stop listening' : 'Start listening'}
-          className="rounded-full p-1 outline-offset-4"
-        >
-          <Orb state={orb} size={40} levelRef={levelRef} pulseSignal={pulse} decorative />
-        </button>
-
-        <label className="min-w-0 flex-1">
-          <span className="sr-only">Ask Beekeeper</span>
-          <input
-            ref={field}
-            value={input}
-            onChange={(event) => {
-              if (listening || live !== null) onToggleListening();
-              setInput(event.target.value);
-              controller.typed(event.target.value);
-            }}
-            onKeyDown={onKeyDown}
-            {...(paletteOn
-              ? {
-                  role: 'combobox',
-                  'aria-autocomplete': 'list',
-                  'aria-expanded': open,
-                  'aria-controls': open ? PALETTE_LIST_ID : undefined,
-                  'aria-activedescendant': picked < 0 ? undefined : paletteOptionId(picked),
-                }
-              : {})}
-            placeholder={
-              live !== null
-                ? 'Live conversation - Esc to end, or just type'
-                : listening
-                  ? conversation
-                    ? 'Listening - say stop to end, or just type'
-                    : 'Listening - or just type'
-                  : pending
-                    ? 'Working on it...'
-                    : conversation
-                      ? 'In a conversation: press Esc, or the speaker button, to end it'
-                      : privateSession
-                        ? 'Private session: nothing you ask is saved'
-                        : 'Ask Beekeeper, or press the orb to talk'
-            }
-            aria-label="Ask Beekeeper"
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={2000}
-            className="h-11 w-full bg-transparent text-[17px] text-fg placeholder:text-fg-faint"
+                <IconButton
+                  icon={pinned ? 'pin-filled' : 'pin'}
+                  label={pinned ? 'Unpin (close when focus is lost)' : 'Keep open'}
+                  active={pinned}
+                  aria-pressed={pinned}
+                  onClick={() => choose(() => void controller.togglePinned())}
+                />
+                <IconButton
+                  icon="settings"
+                  label="Settings"
+                  onClick={() => choose(() => controller.openSettings())}
+                />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+          <IconButton
+            icon={micOpen ? 'stop' : 'mic'}
+            label={micOpen ? 'Stop listening' : 'Start listening'}
+            active={micOpen}
+            onClick={onToggleListening}
+            className={micOpen ? 'bg-accent! text-accent-contrast!' : 'bg-sunken'}
           />
-        </label>
-
-        <IconButton
-          icon={micOpen ? 'stop' : 'mic'}
-          label={micOpen ? 'Stop listening' : 'Start listening'}
-          active={micOpen}
-          onClick={onToggleListening}
-        />
-        <IconButton
-          icon="volume"
-          label={
-            live !== null
-              ? 'End the live conversation'
-              : conversation
-                ? 'End the voice conversation'
-                : 'Start a voice conversation'
-          }
-          active={conversation || live !== null}
-          aria-pressed={conversation || live !== null}
-          onClick={onToggleConversation}
-        />
-        <IconButton
-          icon="lock"
-          label={privateSession ? 'End the private session' : 'Start a private session'}
-          active={privateSession}
-          aria-pressed={privateSession}
-          onClick={() => void controller.togglePrivate()}
-        />
-        <IconButton
-          icon="history"
-          label="History"
-          active={view === 'history'}
-          onClick={() =>
-            void (view === 'history' ? controller.closeHistory() : controller.openHistory())
-          }
-        />
-        <IconButton
-          icon={pinned ? 'pin-filled' : 'pin'}
-          label={pinned ? 'Unpin (close when focus is lost)' : 'Keep open'}
-          active={pinned}
-          aria-pressed={pinned}
-          onClick={() => void controller.togglePinned()}
-        />
-        <IconButton icon="settings" label="Settings" onClick={() => controller.openSettings()} />
+          <IconButton
+            ref={moreButton}
+            icon="more"
+            label="More"
+            size="sm"
+            aria-expanded={more}
+            onClick={() => setMore((shown) => !shown)}
+          />
+        </div>
       </div>
     </div>
   );

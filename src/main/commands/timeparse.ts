@@ -1,4 +1,4 @@
-import { findNumber, levenshtein } from './text';
+import { findNumber, levenshtein, readsExactly } from './text';
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -55,7 +55,7 @@ const HOUR_WORDS: ReadonlyMap<string, number> = new Map([
   ['twelve', 12],
 ]);
 
-const CLOCK_LIKE = /^(?:\d{1,2}(?::\d{2})?|oclock)$/;
+const CLOCK_LIKE = /^(?:\d{1,2}(?:[:.]\d{2})?|oclock)$/;
 
 /** Words that can sit right before "a m" / "p m" in a spoken time ("three thirty p m"). */
 function endsSpokenTime(word: string): boolean {
@@ -180,6 +180,8 @@ const FUZZY_UNITS: ReadonlyArray<readonly [string, number]> = [
   ['hours', HOUR],
 ];
 
+const SHORT_UNITS = ['mins', 'secs', 'hrs'];
+
 const FRACTIONS: ReadonlyMap<string, number> = new Map([
   ['half', 0.5],
   ['quarter', 0.25],
@@ -188,7 +190,7 @@ const FRACTIONS: ReadonlyMap<string, number> = new Map([
 function unitMs(word: string): number | null {
   const exact = UNIT_MS.get(word);
   if (exact !== undefined) return exact;
-  if (word.length < 5) return null;
+  if (word.length < 5 || readsExactly()) return null;
   for (const [name, ms] of FUZZY_UNITS) {
     if (word.startsWith(name.charAt(0)) && levenshtein(word, name, 1) <= 1) return ms;
   }
@@ -303,19 +305,184 @@ export interface DurationMatch {
   end: number;
 }
 
+/** A unit that was heard a letter or two off ("minuses", "secants", "mints"). */
+function nearUnit(word: string): boolean {
+  if (word.length < 4 || unitMs(word) !== null) return false;
+  // The short forms are read a letter off only with their first letter ("mints" is "mins", "tins" is no unit).
+  if (SHORT_UNITS.some((name) => word[0] === name[0] && levenshtein(word, name, 1) <= 1)) {
+    return true;
+  }
+  return FUZZY_UNITS.some(([name]) => {
+    const distance = levenshtein(word, name, 2);
+    // Two off is a likeness only for a long word ("house" is no "hours").
+    return distance <= 1 || (distance === 2 && word.length >= 6 && word[0] === name[0]);
+  });
+}
+
+/** A word that may stand between a misheard length and what belongs to it ("a minuet and 30 seconds"). */
+const JOINERS: ReadonlySet<string> = new Set([
+  'and',
+  'plus',
+  'then',
+  'or',
+  'uh',
+  'um',
+  'er',
+  'hmm',
+]);
+
+/** Words said before a length or a time that change nothing of it ("and about", "or so", "and another"). */
+const MODIFIERS: ReadonlySet<string> = new Set([
+  'about',
+  'around',
+  'roughly',
+  'approximately',
+  'another',
+  'also',
+  'just',
+  'like',
+  'maybe',
+  'so',
+]);
+
+/** Prepositions before a time, which join a misheard length that was said as a time to it ("5 minuses at 6 pm"). */
+const PREPOSITIONS: ReadonlySet<string> = new Set([
+  'for',
+  'in',
+  'after',
+  'at',
+  'by',
+  'on',
+  'within',
+  'of',
+  'to',
+]);
+
+/** The words before a misheard length that say it was said as a time and not as a thing ("buy 3 mints"). */
+const BEFORE_A_TIME: ReadonlySet<string> = new Set([
+  'for',
+  'in',
+  'after',
+  'at',
+  'by',
+  'within',
+  'set',
+  'timer',
+  'alarm',
+]);
+
+/** A word of how much of a unit was said ("5", "a", "half of a", "and a half"), or a filler before the unit. */
+function isQuantityWord(words: readonly string[], index: number): boolean {
+  const word = wordAt(words, index);
+  // "half of a minute", not "remind me of two tours".
+  if (word === 'of') return FRACTIONS.has(wordAt(words, index - 1));
+  return isNumberish(word) || FRACTIONS.has(word) || JOINERS.has(word);
+}
+
+interface Misheard {
+  start: number;
+  end: number;
+  /**
+   * 'time': said as one ("for 5 minuses", "roughly 5 minuses"). 'opening': it opens the words that follow "remind me", and
+   * may be their subject ("two tours at 6 pm") or a time ("five minuses about thirty seconds"). 'topic': such words that
+   * "about" makes a subject ("about two tours"). 'thing': anything else ("buy 3 mints").
+   */
+  kind: 'time' | 'opening' | 'topic' | 'thing';
+}
+
+/**
+ * The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a minuet and a
+ * half"). Only what was heard is read so. `subjects`: the words may go on to say what a reminder is about.
+ */
+function misheardLengths(words: readonly string[], subjects: boolean): Misheard[] {
+  const found: Misheard[] = [];
+  if (!readsExactly()) return found;
+  words.forEach((word, index) => {
+    if (!nearUnit(word)) return;
+    let start = index;
+    while (start > 0 && isQuantityWord(words, start - 1)) start -= 1;
+    const quantity = words.slice(start, index);
+    if (!quantity.some((part) => part !== 'of' && !JOINERS.has(part))) return;
+    let before = start - 1;
+    let about = false;
+    while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) {
+      about ||= wordAt(words, before) === 'about';
+      before -= 1;
+    }
+    const said = wordAt(words, before);
+    // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes and 30 minuses").
+    const finished = unitMs(said) !== null || said === 'am' || said === 'pm';
+    // "a timer of 5 minuses" or "to 5 minuses" is a time; after "remind me", "of two tours" is its subject.
+    const cued =
+      BEFORE_A_TIME.has(said) ||
+      (!subjects && (said === 'of' || said === 'to')) ||
+      (finished && words.slice(before + 1, index).some((part) => JOINERS.has(part)));
+    const opens = before < 0;
+    let kind: Misheard['kind'] = 'thing';
+    if (cued || (opens && !subjects)) kind = 'time';
+    else if (opens) kind = about ? 'topic' : 'opening';
+    // "a minuet and a half", "plus a quarter": the fraction that follows the unit is part of it.
+    let next = index + 1;
+    while (JOINERS.has(wordAt(words, next)) || isArticle(wordAt(words, next))) next += 1;
+    found.push({ start, end: FRACTIONS.has(wordAt(words, next)) ? next + 1 : index + 1, kind });
+  });
+  return found;
+}
+
+/**
+ * Whether the length or time at the words from `start` to `end` was heard only in part: a misheard length lies in it, or
+ * joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds", "for 5 minuses at 6 pm"). No part of it is taken
+ * then, as any part may be wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints", "in 10
+ * minutes for a mint", "about two tours around 6 pm") is no part of it.
+ */
+function halfHeard(
+  misheard: readonly Misheard[],
+  words: readonly string[],
+  start: number,
+  end: number,
+): boolean {
+  return misheard.some((length) => {
+    if (length.start < end && length.end > start) return true;
+    const before = length.end <= start;
+    const between = before ? words.slice(length.end, start) : words.slice(end, length.start);
+    const and = between.some((word) => JOINERS.has(word));
+    // "About" and its like join a time, and words that open "remind me" unless they are its topic. A lone "at" or "for"
+    // joins only a time, to what comes after it.
+    const modified = length.kind === 'time' || length.kind === 'opening' || and;
+    const prepositioned = (length.kind === 'time' && before) || and;
+    return between.every(
+      (word) =>
+        JOINERS.has(word) ||
+        (length.kind !== 'thing' &&
+          ((modified && MODIFIERS.has(word)) || (prepositioned && PREPOSITIONS.has(word)))),
+    );
+  });
+}
+
 /**
  * Finds the first duration ("5 minutes", "half an hour", "1h30m") at or after token index
- * `from`, so callers can cut it out of a longer sentence.
+ * `from`, so callers can cut it out of a longer sentence. `subjects` as in `ClockTimeOptions`.
  */
-export function findDuration(tokens: readonly string[], from = 0): DurationMatch | null {
+export function findDuration(
+  tokens: readonly string[],
+  from = 0,
+  subjects = false,
+): DurationMatch | null {
   const pieces = toPieces(tokens);
   const words = pieces.map((piece) => piece.word);
+  const misheard = misheardLengths(words, subjects);
   for (let index = 0; index < pieces.length; index += 1) {
     const piece = pieces[index];
     if (piece === undefined || piece.first < from) continue;
     const hit = scanDuration(words, index);
     const lastPiece = hit === null ? undefined : pieces[hit.end - 1];
     if (hit !== null && lastPiece !== undefined) {
+      if (halfHeard(misheard, words, index, hit.end)) {
+        // What joins this one is half heard as well; one that stands apart from both is still found.
+        misheard.push({ start: index, end: hit.end, kind: 'time' });
+        index = hit.end - 1;
+        continue;
+      }
       return { ms: hit.ms, start: piece.first, end: lastPiece.last + 1 };
     }
   }
@@ -361,6 +528,8 @@ export interface ClockTimeOptions {
    * daytime occurrence, "morning" always means AM - handy for alarms.
    */
   ambiguousHours?: 'next' | 'morning';
+  /** The words may go on to say what a reminder is about, so a misheard length that opens them may be its subject. */
+  subjects?: boolean;
 }
 
 export interface ClockTime {
@@ -529,11 +698,20 @@ function scanNumeric(words: readonly string[], index: number): ClockCore | null 
 
   const dotted = /^(\d{1,2})\.(\d{2})$/.exec(word);
   if (dotted !== null) {
-    const hour = Number(dotted[1]);
+    const written = dotted[1] ?? '';
+    const hour = Number(written);
     const minute = Number(dotted[2]);
+    if (minute > 59 || hour > 23) return null;
     const meridiem = meridiemAt(words, index + 1);
-    if (meridiem === null || minute > 59 || !isValidHour12(hour)) return null;
-    return core(twelveHour(hour, minute, meridiem), index + 2);
+    if (meridiem !== null) {
+      return isValidHour12(hour) ? core(twelveHour(hour, minute, meridiem), index + 2) : null;
+    }
+    // "6.15" is a time after a word that says so ("at 6.15"); on its own it may be any number.
+    const previous = wordAt(words, index - 1);
+    if (!BARE_PREPOSITIONS.has(previous) && !(previous === 'for' && index === 1)) return null;
+    if (unitMs(wordAt(words, index + 1)) !== null) return null;
+    const twentyFour = hour === 0 || hour >= 12 || written.startsWith('0');
+    return core(twentyFour ? fixed(hour * 60 + minute) : twelveHour(hour, minute, null), index + 1);
   }
 
   const token = hourToken(word);
@@ -591,7 +769,7 @@ function dayWordOf(word: string): DayWord | null {
   if (word === 'today') return 'today';
   if (word === 'tomorrow' || word === 'tmrw' || word === '2morrow') return 'tomorrow';
   if (word === 'tonight' || word === 'tonite') return 'tonight';
-  if (word.length >= 6 && word.startsWith('to')) {
+  if (word.length >= 6 && word.startsWith('to') && !readsExactly()) {
     if (levenshtein(word, 'tomorrow', 2) <= 2) return 'tomorrow';
     if (levenshtein(word, 'tonight', 1) <= 1) return 'tonight';
   }
@@ -753,6 +931,9 @@ function locateClock(
   if (dayAfter !== null && day === null) {
     day = dayAfter;
     end += 1;
+  }
+  if (halfHeard(misheardLengths(words, options.subjects === true), words, found.start, end)) {
+    return null;
   }
 
   const consumedPieces = new Set<number>();

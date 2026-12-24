@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Button } from '@renderer/components/Button';
+import { More } from '@renderer/components/More';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
 import type { AppPrefView, PrefView } from '@shared/hive/extras/prefs';
 import type { AppKind } from '@shared/hive/extras/usage';
@@ -246,12 +247,17 @@ export function PrefsList({
       >
         What Beekeeper noticed
       </h3>
-      <p className="mb-2 text-[12px] leading-[18px] text-fg-muted">
-        Beekeeper suggests an app for some words when it asked you which app you meant at least 3
-        times and you picked the same one in at least 4 of every 5 of them. It suggests a browser
-        when you opened browsers at least 5 times, one of them in at least 4 of every 5, and no
-        browser is remembered. Nothing is used until you say so.
-      </p>
+      <div className="mb-2">
+        <p className="text-[12px] leading-[18px] text-fg-muted">
+          From what you picked before. You approve each one.
+        </p>
+        <More about="what was noticed">
+          Beekeeper suggests an app for some words when it asked you which app you meant at least 3
+          times and you picked the same one in at least 4 of every 5 of them. It suggests a browser
+          when you opened browsers at least 5 times, one of them in at least 4 of every 5, and no
+          browser is remembered. Nothing is used until you say so.
+        </More>
+      </div>
       {lineKnown || said === null ? null : (
         <p className={KEPT_IN_VIEW}>
           <Said said={said} />

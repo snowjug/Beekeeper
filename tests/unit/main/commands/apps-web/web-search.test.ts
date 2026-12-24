@@ -31,6 +31,46 @@ describe('web-search matching', () => {
     ['look up rust online', 'bing', 'rust'],
     ['search cats', 'bing', 'cats'],
     ['Hey Beekeeper, please google Best Pizza', 'google', 'best pizza'],
+    ['open google and search for cats', 'google', 'cats'],
+    ['open chrome and search cats', 'google', 'cats'],
+    ['open edge and look up cats', 'bing', 'cats'],
+    ['open my browser and search for cats', 'bing', 'cats'],
+    ['open chrome and search for cats on bing', 'bing', 'cats'],
+    [
+      'open google and search for hotels and check availability',
+      'google',
+      'hotels and check availability',
+    ],
+    [
+      'open google and search for how to open and close files',
+      'google',
+      'how to open and close files',
+    ],
+    [
+      'open google and search for flats and close to the station',
+      'google',
+      'flats and close to the station',
+    ],
+    [
+      'open google and search for how to quit smoking and kill cravings',
+      'google',
+      'how to quit smoking and kill cravings',
+    ],
+    [
+      'open google and search for songs and remind me of summer',
+      'google',
+      'songs and remind me of summer',
+    ],
+    [
+      'open google and search for how to open and close notepad',
+      'google',
+      'how to open and close notepad',
+    ],
+    [
+      'open google and search for shops that open late and close early',
+      'google',
+      'shops that open late and close early',
+    ],
   ])('"%s" searches %s for "%s"', (text, engine, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query });
   });
@@ -40,6 +80,10 @@ describe('web-search matching', () => {
     expect(scoreOf(webSearchCommand, 'search bing for cats')).toBe(0.95);
     expect(scoreOf(webSearchCommand, 'search for cats')).toBe(0.9);
     expect(scoreOf(webSearchCommand, 'look up cats')).toBe(0.85);
+  });
+
+  it('takes a quoted title that looks like two sentences', () => {
+    expect(match(webSearchCommand, 'open google and search for "mr. show"')).not.toBeNull();
   });
 
   it('forgives a typo in the verb with less confidence', () => {
@@ -80,6 +124,18 @@ describe('web-search matching', () => {
     'research the topic',
     'play some jazz',
     'open google.com',
+    'open google and search for cats. email them to sam',
+    'open google and search for cats then close chrome',
+    'open chrome and search for cats on youtube',
+    'open bing and search for cats on youtube',
+    'take me to chrome and search cats on youtube',
+    'open google and search for cats and close chrome',
+    'open google and search for cats and close discord',
+    'open google and search for cats and close visual studio code',
+    'open google and search for cats and set a five minute timer',
+    'open google and search for cats and remind me to stretch in ten minutes',
+    'open google and search for cats and share my documents',
+    'open google and search for how to bake bread and close discord',
   ])('does not claim "%s"', (text) => {
     expect(match(webSearchCommand, text)).toBeNull();
   });

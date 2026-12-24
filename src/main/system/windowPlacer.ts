@@ -64,6 +64,8 @@ export interface Win32Placer {
   getWindowTextW: (handle: number, text: Buffer, max: number) => number;
   /** An attribute of a window by DWM; 0 is success. */
   dwmGetWindowAttribute: (handle: number, attribute: number, value: Buffer, size: number) => number;
+  /** Puts a message in the queue of a window without waiting for it; 0 when Windows refuses. */
+  postMessageW: (handle: number, message: number, wParam: number, lParam: number) => number;
 }
 
 /** What koffi gives for a function besides calling it: `async` makes the call on a worker thread, and `(error, result)` is called on the main thread when it is done. */
@@ -165,10 +167,14 @@ export function bindWin32Placer(koffi: KoffiLike): Win32Placer {
     dwmGetWindowAttribute: dwmapi.func(
       'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
     ) as Win32Placer['dwmGetWindowAttribute'],
+    postMessageW: user32.func(
+      'int PostMessageW(intptr_t hWnd, uint32 Msg, uintptr_t wParam, intptr_t lParam)',
+    ) as Win32Placer['postMessageW'],
   };
 }
 
 const GA_ROOT = 2;
+const WM_CLOSE = 0x0010;
 /** GetAncestor: the window that owns it, and the one that owns that one, to the end. */
 const GA_ROOTOWNER = 3;
 const GWL_STYLE = -16;
@@ -279,6 +285,7 @@ function stoppable(native: Win32Placer, signal: AbortSignal): Win32Placer {
     removePropW: gate(native.removePropW),
     getWindowTextW: gate(native.getWindowTextW),
     dwmGetWindowAttribute: gate(native.dwmGetWindowAttribute),
+    postMessageW: gate(native.postMessageW),
   };
 }
 
@@ -606,6 +613,13 @@ export function createWindowPlacer(
     target: Extract<Target, { state: unknown }>,
   ): Promise<PlaceOutcome> {
     const { state: asked } = target;
+    if (asked === 'unminimize') {
+      // One restore brings a minimized window back as it was: maximized, if it was. The bar is not held up for it, unlike for arranging: the user is going to that window and the bar lets go.
+      const before = look(api, handle);
+      if (before === null) return fail('failed');
+      if (before.standing.state !== 'minimized') return { ok: true, standing: before.standing };
+      return outcomeOf(await restoreOnce(api, handle, 'minimized'));
+    }
     if (asked === 'restore') {
       const before = look(api, handle);
       if (before === null) return fail('failed');
@@ -805,6 +819,16 @@ export function createWindowPlacer(
       }
     },
 
+    close(window) {
+      try {
+        const found = identify(native, window);
+        // Posted, as the close button does: a program that has unsaved work asks about it, and one that does not answer is not waited for.
+        return found.ok && native.postMessageW(found.handle, WM_CLOSE, 0, 0) !== 0;
+      } catch {
+        return false;
+      }
+    },
+
     place(window, target, signal, mayChange) {
       return operate(
         window,
@@ -875,6 +899,7 @@ export function createLazyWindowPlacer(options: LazyWindowPlacerOptions = {}): L
     titleOf: () => null,
     place: () => Promise.resolve(fail('failed')),
     restore: () => Promise.resolve(fail('failed')),
+    close: () => false,
   };
   if ((options.platform ?? process.platform) !== 'win32') {
     return { ...none, warm: () => Promise.resolve() };
@@ -903,5 +928,6 @@ export function createLazyWindowPlacer(options: LazyWindowPlacerOptions = {}): L
     titleOf: (window) => ready().titleOf(window),
     place: (window, target, signal, mayChange) => ready().place(window, target, signal, mayChange),
     restore: (window, token, signal) => ready().restore(window, token, signal),
+    close: (window) => ready().close(window),
   };
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { win32 } from 'node:path';
 import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
-import type { StudioSession, StudioSource } from '@shared/ipc/types';
+import type { StudioActionResult, StudioSession, StudioSource } from '@shared/ipc/types';
 import { APP_ORIGIN } from '@shared/windows';
 import { CaptureNotChecked } from '../capture/notChecked';
 import type { CaptureStore } from '../capture/store';
@@ -15,6 +15,8 @@ import type {
   StudioWindow,
   StudioWindows,
 } from './platform';
+import type { ScrollEnd } from './scroll/engine';
+import type { ScrollCapture, ScrollOutcome, ScrollTarget } from './scroll/service';
 import {
   StudioError,
   type SessionAccess,
@@ -27,6 +29,7 @@ export interface StudioControllerDeps {
   platform: Pick<
     StudioPlatform,
     | 'cursorDisplay'
+    | 'displays'
     | 'appearance'
     | 'onDisplayChange'
     | 'writeClipboardImage'
@@ -35,19 +38,33 @@ export interface StudioControllerDeps {
   >;
   settings: () => StudioSettings;
   captures: Pick<CaptureStore, 'put' | 'delete'>;
-  /** Screenshot of the display under the cursor without Beekeeper's overlays. */
-  captureScreen: () => Promise<{ png: Buffer; width: number; height: number }>;
+  /** A picture of the screen of a display (by default the one under the pointer), without Beekeeper's overlays. */
+  captureScreen: (
+    displayId?: number,
+  ) => Promise<{ png: Buffer; width: number; height: number; display?: number }>;
   fs: Pick<StudioFs, 'readFile'>;
   /** Writes a PNG into the screenshots folder with a free "Beekeeper <date> <time>.png" name. */
   saveNew: (png: Buffer) => Promise<string>;
   logger: Logger;
+  /** Scrolls the window under a picture; absent where the Studio cannot. */
+  scrollCapture?: ScrollCapture;
   newId?: () => string;
   now?: () => number;
   /** Destroy the idle (hidden) window after this long. Default one minute. */
   idleDestroyMs?: number;
 }
 
-type Phase = 'idle' | 'capturing' | 'opening' | 'open' | 'closing';
+type Phase = 'idle' | 'capturing' | 'opening' | 'open' | 'scrolling' | 'closing';
+
+/** Why there is no long picture, in as few words as say it. */
+const SCROLL_MESSAGES: Record<Exclude<ScrollOutcome['status'], 'ok' | 'stopped'>, string> = {
+  nothing: 'Nothing to scroll',
+  'not-allowed': 'Not allowed here',
+  unavailable: 'Could not scroll',
+};
+/** How a long picture ends that does not reach the end of the page, though nothing the user did stopped it. */
+const PARTIAL_ENDS: ReadonlySet<ScrollEnd> = new Set(['lost', 'covered', 'refused', 'limit']);
+const PARTIAL_MESSAGE = 'Not the whole page';
 
 /** The preview reports that the image is decoded; the window is shown only then. */
 const READY_TIMEOUT_MS = 3000;
@@ -87,11 +104,12 @@ export class StudioController implements SessionAccess {
   private watched: StudioWindow | null = null;
   private dismissMs = 0;
   private busy = false;
+  private scrolling: AbortController | null = null;
 
   constructor(private readonly deps: StudioControllerDeps) {}
 
   get isOpen(): boolean {
-    return this.phase === 'open' || this.phase === 'opening' || this.phase === 'closing';
+    return this.phase !== 'idle' && this.phase !== 'capturing';
   }
 
   current(): SessionRecord | null {
@@ -120,6 +138,11 @@ export class StudioController implements SessionAccess {
    */
   async capture(source: StudioSource, stepAside?: () => RestoreWindow | null): Promise<void> {
     if (this.phase === 'capturing') return;
+    // The screenshot key while a window is scrolled ends the scrolling: what it has is the picture.
+    if (this.phase === 'scrolling') {
+      this.scrolling?.abort();
+      return;
+    }
     const hadWindow = this.discard();
     const token = this.generation;
     this.phase = 'capturing';
@@ -143,12 +166,25 @@ export class StudioController implements SessionAccess {
       // The page loads while the screen is captured.
       if (settings.capture.openStudio) this.deps.windows.ensure();
       if (hadWindow || restore) await sleep(SCREEN_SETTLE_MS);
-      const shot = await this.deps.captureScreen();
+      const [shot, target] = await Promise.all([
+        // The same display for the picture and for the window under it, though the pointer may move meanwhile.
+        this.deps.captureScreen(display.id),
+        settings.capture.openStudio ? this.windowUnder(display) : null,
+      ]);
       // Behind the preview when there is one; without a preview the user stays where they were.
       bringBack(!settings.capture.openStudio);
       if (token !== this.generation) return;
 
-      const record = this.newRecord(shot.png, shot, display, source, null);
+      // The display was gone meanwhile: the picture is of another one, whose windows were not asked about.
+      const elsewhere = shot.display !== undefined && shot.display !== display.id;
+      const record = this.newRecord(
+        shot.png,
+        shot,
+        display,
+        source,
+        null,
+        elsewhere ? null : target,
+      );
       if (!settings.capture.openStudio) {
         await this.finishWithoutStudio(record, settings);
         if (token === this.generation) this.phase = 'idle';
@@ -163,6 +199,19 @@ export class StudioController implements SessionAccess {
       if (token === this.generation) this.fail(error);
     } finally {
       bringBack(false);
+    }
+  }
+
+  /** The window that a picture of `display` shows on top: what a scroll capture of it scrolls. */
+  private async windowUnder(display: DisplayInfo): Promise<ScrollTarget | null> {
+    try {
+      return (await this.deps.scrollCapture?.under(display)) ?? null;
+    } catch (error) {
+      this.deps.logger.warn(
+        'The window under the screenshot could not be told',
+        failureForLog(error),
+      );
+      return null;
     }
   }
 
@@ -181,7 +230,7 @@ export class StudioController implements SessionAccess {
 
   /** Opens a screenshot that was already saved to disk (the "take a screenshot" command). */
   async openFile(
-    shot: { path: string; width: number; height: number },
+    shot: { path: string; width: number; height: number; display?: number },
     source: StudioSource = 'voice',
   ): Promise<void> {
     const token = this.begin();
@@ -193,13 +242,15 @@ export class StudioController implements SessionAccess {
       if (token !== this.generation) return;
 
       const settings = this.deps.settings();
-      const record = this.newRecord(
-        png,
-        size,
-        this.deps.platform.cursorDisplay(),
-        source,
-        shot.path,
-      );
+      // The display it was taken of, though the pointer may have gone to another one while it was saved.
+      const taken = this.deps.platform.displays().find((each) => each.id === shot.display);
+      const display = taken ?? this.deps.platform.cursorDisplay();
+      // Where that display is gone, what is under the pointer now is not in the picture.
+      const gone = shot.display !== undefined && !taken;
+      // The command took it a moment ago: the screen is still as it shows.
+      const target = settings.capture.openStudio && !gone ? await this.windowUnder(display) : null;
+      if (token !== this.generation) return;
+      const record = this.newRecord(png, size, display, source, shot.path, target);
       const copied = this.autoCopy(record, settings);
       // The command that took the screenshot already told the user it was saved.
       if (!settings.capture.openStudio) {
@@ -222,8 +273,75 @@ export class StudioController implements SessionAccess {
     try {
       const size = readPngSize(png);
       if (!size) throw new StudioError('That image could not be opened.');
-      const record = this.newRecord(png, size, this.deps.platform.cursorDisplay(), source, null);
+      const record = this.newRecord(
+        png,
+        size,
+        this.deps.platform.cursorDisplay(),
+        source,
+        null,
+        null,
+      );
       await this.open(record, this.deps.settings(), token, []);
+    } catch (error) {
+      if (token === this.generation) this.fail(error);
+    }
+  }
+
+  // ---- scrolling ------------------------------------------------------------------------------
+
+  /**
+   * Scrolls the window under the picture and opens everything that came into view as one long picture. The preview steps
+   * aside meanwhile, and comes back as it was when nothing could be taken.
+   */
+  async scrollCapture(sessionId: string): Promise<StudioActionResult> {
+    const record = this.require(sessionId);
+    const win = this.deps.windows.get();
+    const scroll = this.deps.scrollCapture;
+    const target = record.scrollTarget;
+    if (this.phase !== 'open' || !target || !scroll || !win) return { ok: false };
+    const token = this.generation;
+    const abort = new AbortController();
+    this.scrolling = abort;
+    this.phase = 'scrolling';
+    this.clearDismiss();
+    win.hide();
+    let outcome: ScrollOutcome;
+    try {
+      // Called at once: it takes part in the emergency stop from here on.
+      outcome = await scroll.run(record.display, abort.signal, target);
+    } catch (error) {
+      this.deps.logger.warn('Scroll capture failed', failureForLog(error));
+      outcome = { status: 'unavailable' };
+    }
+    // A new capture or the end of the Studio came meanwhile: what was scrolled is not wanted any more.
+    if (token !== this.generation) return { ok: false };
+    this.scrolling = null;
+    if (outcome.status !== 'ok') {
+      this.phase = 'open';
+      win.show();
+      win.focus();
+      this.armDismiss();
+      // Stopped before anything moved: the picture is back, and there is nothing to say.
+      return outcome.status === 'stopped'
+        ? { ok: false }
+        : { ok: false, message: SCROLL_MESSAGES[outcome.status] };
+    }
+    await this.openLong(record, outcome);
+    return { ok: true, ...(PARTIAL_ENDS.has(outcome.end) ? { message: PARTIAL_MESSAGE } : {}) };
+  }
+
+  private async openLong(
+    from: SessionRecord,
+    picture: Extract<ScrollOutcome, { status: 'ok' }>,
+  ): Promise<void> {
+    const token = this.begin();
+    const settings = this.deps.settings();
+    const record = this.newRecord(picture.png, picture, from.display, from.source, null, null);
+    try {
+      await this.open(record, settings, token, [
+        this.autoSave(record, settings),
+        this.autoCopy(record, settings),
+      ]);
     } catch (error) {
       if (token === this.generation) this.fail(error);
     }
@@ -294,6 +412,8 @@ export class StudioController implements SessionAccess {
     display: DisplayInfo,
     source: StudioSource,
     originalPath: string | null,
+    /** The window that the picture of the screen shows on top, which can be scroll-captured. */
+    scrollTarget: ScrollTarget | null,
   ): SessionRecord {
     return {
       id: (this.deps.newId ?? randomUUID)(),
@@ -306,6 +426,7 @@ export class StudioController implements SessionAccess {
       display,
       originalPath,
       editedPath: null,
+      scrollTarget,
       published: false,
     };
   }
@@ -386,6 +507,7 @@ export class StudioController implements SessionAccess {
       theme: look.theme,
       accent: look.accent,
       appearanceSeq: look.seq,
+      scrollable: record.scrollTarget !== null && this.deps.scrollCapture !== undefined,
     };
   }
 
@@ -399,7 +521,7 @@ export class StudioController implements SessionAccess {
       this.deps.logger.warn('Saving the capture failed', failureForLog(error));
       this.deps.platform.notify({
         title: 'Screenshot not saved',
-        body: 'Beekeeper could not write the file. Use Save in the preview to pick another folder.',
+        body: 'Use Save in the preview to pick another folder.',
       });
     }
   }
@@ -440,7 +562,7 @@ export class StudioController implements SessionAccess {
     if (!path && !copied) {
       this.deps.platform.notify({
         title: 'Screenshot not saved',
-        body: 'Beekeeper could not save or copy the screenshot.',
+        body: 'It could not be saved or copied.',
       });
       return;
     }
@@ -476,6 +598,8 @@ export class StudioController implements SessionAccess {
 
   private finishClose(): void {
     this.clearDismiss();
+    this.scrolling?.abort();
+    this.scrolling = null;
     if (this.closeTimer) {
       clearTimeout(this.closeTimer);
       this.closeTimer = null;

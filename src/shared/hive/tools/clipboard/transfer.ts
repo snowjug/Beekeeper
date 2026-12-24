@@ -5,7 +5,7 @@
 import { isBuiltinBlockedApp, normalizeAppName } from '../../../guardian/policy';
 
 /** Terminals and SSH clients. A classic console window reports the program inside it (`python`, `ssh`), so it is told by its window class as well. */
-const TERMINALS: ReadonlySet<string> = new Set([
+export const TERMINALS: ReadonlySet<string> = new Set([
   'cmd',
   'conhost',
   'powershell',
@@ -105,7 +105,7 @@ const WITH_TERMINAL: ReadonlySet<string> = new Set([
 ]);
 
 /** A browser's address bar offers suggestions for what is typed in it, so a paste there goes to the search service before Enter. */
-const BROWSERS: ReadonlySet<string> = new Set([
+export const BROWSERS: ReadonlySet<string> = new Set([
   'chrome',
   'msedge',
   'firefox',

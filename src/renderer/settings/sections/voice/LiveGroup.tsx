@@ -6,6 +6,7 @@ import {
   ToggleRow,
   type SelectOption,
 } from '@renderer/components/forms';
+import { More } from '@renderer/components/More';
 import type { LiveStatus, LiveUnavailable } from '@shared/ai/live';
 import { AZURE_PROVIDER_ID } from '@shared/ai/settings';
 import { useController, useSetter, useView } from '../../context';
@@ -16,11 +17,11 @@ import { InlineNotice } from '../../ui/InlineNotice';
 const NEEDS: Partial<Record<LiveUnavailable, string>> = {
   'mic-off': 'The microphone is off in Settings > Guardian.',
   'no-service': 'Choose a service.',
-  'no-model': 'Type the realtime model or deployment of the service.',
-  'bad-address': 'The address of the service cannot be used: it must be https (Settings > AI).',
+  'no-model': 'Type the realtime model or deployment.',
+  'bad-address': 'The address must be https (Settings > AI).',
   'no-key': 'The service has no key: add it in Settings > AI.',
-  'local-only': 'This is a cloud service, and questions are kept on this PC (Settings > AI).',
-  limit: 'Live speech cannot be counted against your monthly limit: it stays off while one is set.',
+  'local-only': 'Off: questions are kept on this PC (Settings > AI).',
+  limit: 'Off while a monthly spending limit is set.',
 };
 
 /** A live, both-ways-at-once conversation with a cloud speech model (LV-02). Off until the user turns it on. */
@@ -69,26 +70,27 @@ export function LiveGroup() {
   return (
     <SettingsGroup
       title="Live conversation"
-      footer="It ends after a minute of silence, after ten minutes at the latest, when the bar closes, and on Esc. It speaks the OpenAI Realtime protocol."
+      footer="Esc ends it."
+      more="It ends after a minute of silence, after ten minutes at the latest, when the bar closes, and on Esc. It speaks the OpenAI Realtime protocol."
     >
       <div className="px-4 py-3">
         <InlineNotice icon="cloud">
-          While a live conversation is on, the sound of your microphone is sent to the service you
-          choose, which sends speech back. Beekeeper keeps none of it. The service bills you for it,
-          and Beekeeper does not count it.
+          While it runs, your mic audio goes to the service, which bills you.
+          <More about="live conversation">
+            While a live conversation is on, the sound of your microphone is sent to the service you
+            choose, which sends speech back. Beekeeper keeps none of it. The service bills you for
+            it, and Beekeeper does not count it.
+          </More>
         </InlineNotice>
       </div>
       <ToggleRow
         label="Live conversation"
-        description="The speaker button in the bar talks both ways at once: you can talk over an answer."
+        description="The bar's speaker button: talk both ways at once."
         checked={voice.liveConversation}
         disabled={!voice.liveConversation && !chosen}
         onChange={(on) => setVoice('liveConversation', on)}
       />
-      <SettingRow
-        label="Service"
-        description="Azure OpenAI, or a service of Settings > AI that speaks the Realtime protocol."
-      >
+      <SettingRow label="Service" description="Azure OpenAI or a Realtime service.">
         <SelectField
           label="Live conversation service"
           value={voice.liveService}
@@ -96,10 +98,7 @@ export function LiveGroup() {
           onChange={(id) => setVoice('liveService', id)}
         />
       </SettingRow>
-      <SettingRow
-        label="Realtime model"
-        description="For example gpt-realtime; with Azure, the name of your realtime deployment."
-      >
+      <SettingRow label="Realtime model" description="For Azure, your deployment name.">
         <TextField
           label="Realtime model or deployment"
           value={voice.liveModel}
@@ -110,7 +109,7 @@ export function LiveGroup() {
       </SettingRow>
       {status?.host != null ? (
         <p className="px-4 pb-3 text-[13px] text-fg-muted">
-          The sound of your microphone would go to <strong>{status.host}</strong>.
+          Audio would go to <strong>{status.host}</strong>.
         </p>
       ) : null}
       {needs ? (

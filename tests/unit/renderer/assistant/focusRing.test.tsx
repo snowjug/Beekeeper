@@ -27,7 +27,7 @@ function inBar(children: React.ReactNode): void {
 }
 
 describe('the focus ring of the fields of the bar', () => {
-  it('is left to the page on the field that asks Beekeeper', () => {
+  it('is drawn round the pill that holds the field that asks Beekeeper, not as a box inside it', () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -44,7 +44,16 @@ describe('the focus ring of the fields of the bar', () => {
       />,
     );
     const field = screen.getByRole('textbox', { name: 'Ask Beekeeper' });
-    expect(field.className).not.toMatch(/outline-none/);
+    const pill = field.closest('[data-pill]');
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-2');
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-offset-2');
+    // At full strength, or it falls under 3:1 on a light desktop (c-adv 113025 F3).
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-[color:var(--bk-focus)]');
+    // The field keeps the keyboard while the bar listens, and keeps its ring (c-cor 111105 F2), flush with the ring of
+    // colour that reaches 2px past the pill: a gap between them read as a frame round a frame.
+    act(() => useAssistantStore.getState().setListening(true));
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-2');
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-offset-2');
     vi.unstubAllGlobals();
   });
 

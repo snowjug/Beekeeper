@@ -36,6 +36,8 @@ export interface ParseContext {
   turns: readonly ConversationTurn[];
   /** The words that these were read from name the user's own things (`lib/thisPc.ts`): no command that sends words out takes them. */
   keepWords?: boolean;
+  /** The words were heard by a recognizer: no typo tolerance is given (`text.ts`, `readExactly`). */
+  heard?: boolean;
 }
 
 export interface CommandMatch<S> {
@@ -281,11 +283,13 @@ export interface UiBridge {
   ): void;
   /** The dashboard: the settings window on its first page, in full screen (UX-10). */
   openDashboard(): void;
+  /** Closes Beekeeper's settings window (the dashboard too). False when it is not open. */
+  closeSettings(): boolean;
   openCircleToSearch(): void;
   /** Captures the display under the cursor and opens it in Capture Studio. */
   startCapture(source?: 'hotkey' | 'voice' | 'tray' | 'ui'): void;
-  /** Opens Capture Studio for a screenshot that was already saved to disk. */
-  openCaptureStudio(shot: { path: string; width: number; height: number }): void;
+  /** Opens Capture Studio for a screenshot that was already saved to disk, taken of `display`. */
+  openCaptureStudio(shot: { path: string; width: number; height: number; display?: number }): void;
   /** Starts dictation anywhere (what the dictation hotkey does). */
   startDictation(): void;
   /** Stops TTS playback. */

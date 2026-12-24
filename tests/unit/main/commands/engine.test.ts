@@ -279,6 +279,41 @@ describe('routing between the info and assistant commands', () => {
   });
 });
 
+describe('a greeting before a request, and "now" after it', () => {
+  const engine = createCommandEngine({ modules: allCommands });
+  const heard = { ...parseContext(), heard: true };
+
+  it.each([
+    ['hey open chrome', 'open-app', { query: 'chrome' }],
+    ['hey there, open chrome', 'open-app', { query: 'chrome' }],
+    ['alright open chrome now', 'open-app', { query: 'chrome' }],
+    ['take a screenshot now', 'screenshot', {}],
+  ])('are read off "%s" when that makes a command sure of it', (text, id, slots) => {
+    const intent = engine.parse(text, heard);
+    expect(intent?.command.id).toBe(id);
+    expect(intent?.slots).toMatchObject(slots);
+  });
+
+  it.each([
+    ['ten minutes now', 600_000],
+    ['hey, five', 300_000],
+  ])('are read off the answer to a question too: "%s"', (text, durationMs) => {
+    const asked = turn('timer', 'set a timer', { context: { awaiting: 'timer-duration' } });
+    const intent = engine.parse(text, { ...parseContext([asked]), heard: true });
+    expect(intent).toMatchObject({ command: { id: 'timer' }, slots: { durationMs } });
+  });
+
+  it('stay in words that a command takes as they are', () => {
+    expect(engine.parse('take a note call mom now', heard)?.slots).toMatchObject({
+      text: 'call mom now',
+    });
+    expect(engine.parse('note buy eggs now', heard)?.slots).toMatchObject({ text: 'buy eggs now' });
+    expect(engine.parse('search youtube for hey jude', heard)?.slots).toMatchObject({
+      query: 'hey jude',
+    });
+  });
+});
+
 describe('runIntent', () => {
   function intentFor(run: AnyCommandModule['run'], id = 'probe'): ParsedIntent {
     return {
@@ -332,7 +367,7 @@ describe('runIntent', () => {
       icon: 'error',
       title: 'Something went wrong',
     });
-    expect(result.speech).toBe('Sorry, something went wrong. Please try again.');
+    expect(result.speech).toBe('Sorry, something went wrong.');
     expect(JSON.stringify(result)).not.toMatch(/secret|stack|Error/);
     // The log says which command failed and what kind of failure it was, and not what the failure said.
     expect(logger.error).toHaveBeenCalledWith('Command "weather" failed:', expect.any(String));
@@ -570,4 +605,203 @@ describe('ids and the public API', () => {
     expect(publicApi.allCommands).toBe(allCommands);
     expect(publicApi.newId).toBe(newId);
   });
+});
+
+// A recognizer writes real words, so a word that is one letter from a command's is another word: it must not run it.
+describe('words that were heard', () => {
+  const engine = createCommandEngine({ modules: allCommands });
+  const ran = (text: string, heard: boolean): string | null =>
+    engine.parse(text, { ...parseContext(), heard })?.command.id ?? null;
+
+  it.each([
+    ['look screen', 'lock'],
+    ['loch my pc', 'lock'],
+    ['chose notepad', 'close-app'],
+    ['oven notepad', 'open-app'],
+    ['lick the screen', 'lock'],
+  ])('%j is not %s, which it is a near miss of', (text, command) => {
+    // Typed, the slip of a finger is still forgiven.
+    expect(ran(text, false)).toBe(command);
+    expect(ran(text, true)).not.toBe(command);
+  });
+
+  it.each([
+    ['sat a timer for 5 minutes', 'timer'],
+    ['sat timer for 5 minutes', 'timer'],
+    ['sat a reminder to call mom at 5 pm', 'reminder'],
+    ['sat an alarm for 7 am', 'alarm'],
+  ])('%j is heard as no %s, though a typed one is', (text, command) => {
+    expect(ran(text, false)).toBe(command);
+    expect(ran(text, true)).not.toBe(command);
+  });
+
+  it('gives an answer of politeness only to the command that asked for words, as the words that were said', () => {
+    const turns = [
+      {
+        id: '1',
+        at: parseContext().now.getTime(),
+        text: 'take a note',
+        commandId: 'notes',
+        context: { awaiting: 'note-text' },
+      },
+    ];
+    const intent = engine.parse('Thank you.', { ...parseContext(), turns, heard: true });
+    expect(intent).toMatchObject({
+      command: { id: 'notes' },
+      slots: { action: 'add', text: 'Thank you.' },
+    });
+    expect(engine.parse('Thank you.', parseContext())).toBeNull();
+  });
+
+  it.each([
+    'set a timer for 5 mints and 30 seconds',
+    'set a timer for 5 minutes and 30 mints',
+    'set a timer for a minuet and 30 seconds',
+    'set a timer for a mints and 30 seconds',
+    'set a timer for half a minuet and 30 seconds',
+    'set a timer for 5 uh minuses and 30 seconds',
+    'set a timer for 30 seconds and a minuet',
+    'set a timer for 30 seconds and half a minuet',
+    'set a timer for one and a half minuets and 30 seconds',
+    'set a timer for one minuet and a half and thirty seconds',
+    'set a timer for one minuet and a quarter and thirty seconds',
+    'set a timer for 5 minuses or so and 30 seconds',
+    'set a timer for 5 minuses and about 30 seconds',
+    'set a timer for 5 minutes and about 30 minuses',
+    'set a timer for 5 minutes and for 30 mints',
+    'set a timer for 5 minuses or 30 seconds',
+    'set a timer for 5 minuses and 1 hour 30 minutes',
+    'set an alarm for 5 minuses and at 6 pm',
+    'set an alarm 5 minuses and about 30 seconds from now',
+    'remind me 5 minuses and about 30 seconds from now',
+    'set a timer for 5 minuses for 30 seconds',
+    'set an alarm for 5 minuses at 6 pm',
+    'set a timer for one minuet plus a half and 30 seconds',
+    'set an alarm roughly five minuses and about thirty seconds from now',
+    'set an alarm about 5 minuses and about 30 seconds from now',
+    'set an alarm about 5 minuses at 6 pm',
+    'set an alarm around 5 minuses at 6 pm',
+    'set a timer of five minuses and about thirty seconds',
+    'set a timer to five minuses for 30 seconds',
+    'set a timer to five minuses in 30 seconds',
+    'set an alarm to five minuses at 6 pm',
+    'set an alarm to five minuses for 30 seconds from now',
+    'set a timer to five minuses to 30 seconds',
+    'set an alarm to five minuses to 6 pm',
+    'remind me five minuses about thirty seconds from now to call mom',
+    'remind me five minuses about thirty seconds from now that the meeting starts',
+    'set a timer for 5 minuses plus 30 seconds',
+    'set a timer for 5 hours and 30 minuses',
+    'set an alarm for 5 minuses and 30 seconds',
+    'set an alarm in 5 minutes and 30 minuses',
+    'set an alarm for 5 minuses',
+    'remind me in 5 minuses to call mom',
+  ])('%j, heard, sets no time on a guess', (text) => {
+    const slots = engine.parse(text, { ...parseContext(), heard: true })?.slots as
+      { durationMs?: number | null; at?: number } | undefined;
+    expect(slots?.at).toBeUndefined();
+    expect(slots?.durationMs ?? null).toBeNull();
+  });
+
+  it('asks how long for a heard unit that is a letter off, and keeps the timers and alarms that are said without "set"', () => {
+    const heard = (text: string): unknown =>
+      engine.parse(text, { ...parseContext(), heard: true })?.slots;
+    expect(heard('set a timer for 5 minuses')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minuses and 30 seconds')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minuses 30 seconds')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minuses uh and 30 seconds')).toMatchObject({
+      durationMs: null,
+    });
+    expect(heard('set a timer for 5 minutes and 30 minuses')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minutes and 90 minuses')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minutes and 30 secants')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 2 eggs and 30 seconds')).toMatchObject({ durationMs: 30_000 });
+    expect(heard('remind me to buy 3 tins at 6 pm')).toHaveProperty('at');
+    // What was heard off in the words of a reminder is no part of its time.
+    expect(heard('remind me at 6 pm to buy 3 mints')).toHaveProperty('at');
+    expect(heard('remind me to book two tours at 6 pm')).toHaveProperty('at');
+    expect(heard('remind me in 10 minutes to buy a mint')).toHaveProperty('at');
+    // A rejected length in the words of the reminder does not hide the time that stands apart.
+    expect(heard('remind me to book two tours and a second hotel in ten minutes')).toHaveProperty(
+      'at',
+      parseContext().now.getTime() + 600_000,
+    );
+    // What a reminder is about is no part of its time, whatever it sounds like.
+    for (const said of [
+      'remind me at 6 pm about two tours',
+      'remind me about two tours at 6 pm',
+      'remind me at 6 pm about a mint',
+      'remind me in ten minutes about three mints',
+      'remind me about two tours in ten minutes',
+      'remind me in 10 minutes for a mint',
+      'remind me of two tours at 6 pm',
+      'remind me about two tours around 6 pm',
+      'remind me two tours at 6 pm',
+      'remind me 3 mints in ten minutes',
+      'remind me two tours at 6 pm to call mom',
+      'remind me 3 mints in ten minutes to buy milk',
+      'remind me about two tours around 6 pm when I return to the hotel',
+    ]) {
+      expect(heard(said), said).toHaveProperty('at');
+    }
+    expect(heard('set a timer for one minute and a half and thirty seconds')).toMatchObject({
+      durationMs: 120_000,
+    });
+    expect(heard('set a timer to 30 seconds')).toMatchObject({ durationMs: 30_000 });
+    expect(heard('set an alarm to 6 pm')).toHaveProperty('at');
+    expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
+      durationMs: 330_000,
+    });
+    expect(heard('a 10 minute timer')).toMatchObject({ durationMs: 600_000 });
+    expect(heard('timer for 5 minutes')).toMatchObject({ durationMs: 300_000 });
+    for (const said of [
+      '7 am alarm',
+      'seven am alarm',
+      'tomorrow seven am alarm',
+      '7 a.m. alarm',
+    ]) {
+      expect(ran(said, true), said).toBe('alarm');
+    }
+    expect(ran('set an alarm for 7 am', true)).toBe('alarm');
+  });
+
+  it.each(['lock screen', 'close notepad', 'open notepad', 'weather in delhi', 'stop'])(
+    'runs %j as ever',
+    (text) => {
+      expect(ran(text, true)).toBe(ran(text, false));
+      expect(ran(text, true)).not.toBeNull();
+    },
+  );
+});
+
+// What was searched on the web or nowhere: the basic things said of windows and of what plays.
+describe('windows and media', () => {
+  const engine = createCommandEngine({ modules: allCommands });
+  const routed = (text: string): string | null =>
+    engine.parse(text, parseContext())?.command.id ?? null;
+
+  it.each([
+    ['close this window', 'window-control'],
+    ['close window', 'window-control'],
+    ['switch to chrome', 'window-control'],
+    ['go to notepad', 'window-control'],
+    ['pause', 'media'],
+    ['pause the music', 'media'],
+    ['next song', 'media'],
+    ['previous track', 'media'],
+    ['stop the music', 'media'],
+    ['switch to dark mode', 'dark-mode'],
+    ['go to settings', 'settings-and-help'],
+    ['play lofi beats on youtube', 'youtube'],
+    ['stop', 'stop'],
+  ])('%j is %s', (text, command) => {
+    expect(routed(text)).toBe(command);
+  });
+
+  it.each(['go to example.com', 'switch to the next tab', 'go to sleep mode'])(
+    '%j names no window of a program',
+    (text) => {
+      expect(routed(text)).not.toBe('window-control');
+    },
+  );
 });

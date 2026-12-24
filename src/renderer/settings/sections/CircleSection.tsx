@@ -18,10 +18,10 @@ const ACTIONS: readonly SelectOption[] = [
 ];
 
 const GESTURES: readonly FeatureItem[] = [
-  { icon: 'circle', title: 'Circle', text: 'Draw a loop around anything on screen.' },
-  { icon: 'edit', title: 'Scribble', text: 'Scribble over it, or drag a box.' },
-  { icon: 'search', title: 'Tap', text: 'Tap a single word or line to pick just that.' },
-  { icon: 'close', title: 'Esc', text: 'Press Esc or right-click to cancel.' },
+  { icon: 'circle', title: 'Circle', text: 'Draw around it.' },
+  { icon: 'edit', title: 'Scribble', text: 'Or drag a box.' },
+  { icon: 'search', title: 'Tap', text: 'One word or line.' },
+  { icon: 'close', title: 'Esc', text: 'Cancels.' },
 ];
 
 function isAction(value: string): value is 'show' | 'copy' | 'search' | 'translate' {
@@ -36,10 +36,7 @@ export function CircleSection() {
   return (
     <SectionPage section="circle">
       <SettingsGroup title="Behavior">
-        <SettingRow
-          label="After you circle something"
-          description="Beekeeper reads the text in your selection, then does this."
-        >
+        <SettingRow label="After you circle something">
           <SelectField
             label="Default action"
             value={view.circle.defaultAction}
@@ -49,10 +46,7 @@ export function CircleSection() {
             }}
           />
         </SettingRow>
-        <SettingRow
-          label="Shortcut"
-          description="Press it from any app to freeze the screen and start circling."
-        >
+        <SettingRow label="Shortcut">
           <div className="flex items-center gap-3">
             <KeyCombo accelerator={view.hotkeys.circle} />
             <LinkButton icon="chevron-right" onClick={() => controller.navigate('hotkeys')}>

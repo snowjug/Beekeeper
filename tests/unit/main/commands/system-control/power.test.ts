@@ -93,9 +93,9 @@ describe('power matching', () => {
 
 describe('power run', () => {
   const copy: ReadonlyArray<readonly [PowerAction, string, string, string]> = [
-    ['shutdown', 'Shut down this PC?', 'Shut down', 'Shut down your PC? Please confirm.'],
-    ['restart', 'Restart this PC?', 'Restart', 'Restart your PC? Please confirm.'],
-    ['sleep', 'Put this PC to sleep?', 'Sleep', 'Put your PC to sleep? Please confirm.'],
+    ['shutdown', 'Shut down this PC?', 'Shut down', 'Shut down your PC?'],
+    ['restart', 'Restart this PC?', 'Restart', 'Restart your PC?'],
+    ['sleep', 'Put this PC to sleep?', 'Sleep', 'Put your PC to sleep?'],
   ];
 
   it.each(copy)(

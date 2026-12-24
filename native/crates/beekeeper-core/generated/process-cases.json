@@ -1,0 +1,362 @@
+{
+  "windows": [
+    {
+      "pid": 100,
+      "name": "chrome",
+      "title": "New Tab - Google Chrome"
+    },
+    {
+      "pid": 101,
+      "name": "chrome",
+      "title": "Inbox - Google Chrome"
+    },
+    {
+      "pid": 102,
+      "name": "msedge",
+      "title": "Settings - Microsoft Edge"
+    },
+    {
+      "pid": 103,
+      "name": "Code",
+      "title": "main.rs - Beekeeper - Visual Studio Code"
+    },
+    {
+      "pid": 104,
+      "name": "notepad",
+      "title": "Untitled - Notepad"
+    },
+    {
+      "pid": 105,
+      "name": "notepad++",
+      "title": "new 1 - Notepad++"
+    },
+    {
+      "pid": 106,
+      "name": "explorer",
+      "title": "Downloads"
+    },
+    {
+      "pid": 107,
+      "name": "WINWORD",
+      "title": "Report.docx — Word"
+    },
+    {
+      "pid": 108,
+      "name": "EXCEL",
+      "title": "Book1 - Excel"
+    },
+    {
+      "pid": 109,
+      "name": "ms-teams",
+      "title": "Chat | Microsoft Teams"
+    },
+    {
+      "pid": 110,
+      "name": "olk",
+      "title": "Mail - Outlook"
+    },
+    {
+      "pid": 111,
+      "name": "Spotify",
+      "title": "Spotify Premium"
+    },
+    {
+      "pid": 112,
+      "name": "SystemSettings",
+      "title": "Settings"
+    },
+    {
+      "pid": 113,
+      "name": "CalculatorApp",
+      "title": "Calculator"
+    },
+    {
+      "pid": 114,
+      "name": "ApplicationFrameHost",
+      "title": "Calculator"
+    },
+    {
+      "pid": 115,
+      "name": "WindowsTerminal",
+      "title": "PowerShell"
+    },
+    {
+      "pid": 116,
+      "name": "firefox",
+      "title": "Mozilla Firefox"
+    },
+    {
+      "pid": 117,
+      "name": "vlc",
+      "title": "movie.mkv - VLC media player"
+    },
+    {
+      "pid": 4242,
+      "name": "beekeeper",
+      "title": "Beekeeper"
+    },
+    {
+      "pid": 118,
+      "name": "Taskmgr",
+      "title": "Task Manager"
+    },
+    {
+      "pid": 119,
+      "name": "steamwebhelper",
+      "title": "Steam"
+    },
+    {
+      "pid": 120,
+      "name": "acrobat",
+      "title": "paper.pdf - Adobe Acrobat"
+    },
+    {
+      "pid": 121,
+      "name": "idea64",
+      "title": "project – IntelliJ IDEA"
+    }
+  ],
+  "queries": [
+    [
+      "chrome",
+      [
+        100,
+        101
+      ],
+      null
+    ],
+    [
+      "google chrome",
+      [
+        100,
+        101
+      ],
+      null
+    ],
+    [
+      "chorme",
+      [
+        100,
+        101
+      ],
+      null
+    ],
+    [
+      "edge",
+      [
+        102
+      ],
+      null
+    ],
+    [
+      "vs code",
+      [
+        103
+      ],
+      null
+    ],
+    [
+      "visual studio code",
+      [
+        103
+      ],
+      null
+    ],
+    [
+      "code",
+      [
+        103
+      ],
+      null
+    ],
+    [
+      "notepad",
+      [
+        104
+      ],
+      null
+    ],
+    [
+      "notepad plus plus",
+      [
+        105
+      ],
+      null
+    ],
+    [
+      "downloads",
+      [],
+      "explorer"
+    ],
+    [
+      "file explorer",
+      [
+        106
+      ],
+      null
+    ],
+    [
+      "explorer",
+      [
+        106
+      ],
+      null
+    ],
+    [
+      "files",
+      [
+        106
+      ],
+      null
+    ],
+    [
+      "word",
+      [
+        107
+      ],
+      null
+    ],
+    [
+      "excel",
+      [
+        108
+      ],
+      null
+    ],
+    [
+      "teams",
+      [
+        109
+      ],
+      null
+    ],
+    [
+      "outlook",
+      [
+        110
+      ],
+      null
+    ],
+    [
+      "spotify",
+      [
+        111
+      ],
+      null
+    ],
+    [
+      "spotfy",
+      [
+        111
+      ],
+      null
+    ],
+    [
+      "settings",
+      [
+        112
+      ],
+      null
+    ],
+    [
+      "calculator",
+      [
+        113
+      ],
+      null
+    ],
+    [
+      "terminal",
+      [
+        115
+      ],
+      null
+    ],
+    [
+      "powershell",
+      [],
+      null
+    ],
+    [
+      "firefox",
+      [
+        116
+      ],
+      null
+    ],
+    [
+      "mozilla firefox",
+      [
+        116
+      ],
+      null
+    ],
+    [
+      "vlc",
+      [
+        117
+      ],
+      null
+    ],
+    [
+      "vlc media player",
+      [
+        117
+      ],
+      null
+    ],
+    [
+      "beekeeper",
+      [],
+      "beekeeper"
+    ],
+    [
+      "task manager",
+      [
+        118
+      ],
+      null
+    ],
+    [
+      "steam",
+      [
+        119
+      ],
+      null
+    ],
+    [
+      "acrobat",
+      [
+        120
+      ],
+      null
+    ],
+    [
+      "intellij",
+      [],
+      null
+    ],
+    [
+      "intellij idea",
+      [
+        121
+      ],
+      null
+    ],
+    [
+      "the report",
+      [],
+      null
+    ],
+    [
+      "mail",
+      [],
+      null
+    ],
+    [
+      "zzqxv",
+      [],
+      null
+    ]
+  ]
+}

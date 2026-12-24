@@ -1,0 +1,1314 @@
+{
+  "new york": {
+    "zone": "America/New_York",
+    "label": "New York"
+  },
+  "nyc": {
+    "zone": "America/New_York",
+    "label": "New York"
+  },
+  "new york city": {
+    "zone": "America/New_York",
+    "label": "New York"
+  },
+  "boston": {
+    "zone": "America/New_York",
+    "label": "Boston"
+  },
+  "washington": {
+    "zone": "America/New_York",
+    "label": "Washington"
+  },
+  "washington dc": {
+    "zone": "America/New_York",
+    "label": "Washington"
+  },
+  "dc": {
+    "zone": "America/New_York",
+    "label": "Washington"
+  },
+  "miami": {
+    "zone": "America/New_York",
+    "label": "Miami"
+  },
+  "atlanta": {
+    "zone": "America/New_York",
+    "label": "Atlanta"
+  },
+  "philadelphia": {
+    "zone": "America/New_York",
+    "label": "Philadelphia"
+  },
+  "detroit": {
+    "zone": "America/New_York",
+    "label": "Detroit"
+  },
+  "eastern time": {
+    "zone": "America/New_York",
+    "label": "Eastern Time"
+  },
+  "est": {
+    "zone": "America/New_York",
+    "label": "Eastern Time"
+  },
+  "edt": {
+    "zone": "America/New_York",
+    "label": "Eastern Time"
+  },
+  "et": {
+    "zone": "America/New_York",
+    "label": "Eastern Time"
+  },
+  "eastern": {
+    "zone": "America/New_York",
+    "label": "Eastern Time"
+  },
+  "eastern standard time": {
+    "zone": "America/New_York",
+    "label": "Eastern Time"
+  },
+  "chicago": {
+    "zone": "America/Chicago",
+    "label": "Chicago"
+  },
+  "dallas": {
+    "zone": "America/Chicago",
+    "label": "Dallas"
+  },
+  "houston": {
+    "zone": "America/Chicago",
+    "label": "Houston"
+  },
+  "austin": {
+    "zone": "America/Chicago",
+    "label": "Austin"
+  },
+  "san antonio": {
+    "zone": "America/Chicago",
+    "label": "San Antonio"
+  },
+  "new orleans": {
+    "zone": "America/Chicago",
+    "label": "New Orleans"
+  },
+  "minneapolis": {
+    "zone": "America/Chicago",
+    "label": "Minneapolis"
+  },
+  "kansas city": {
+    "zone": "America/Chicago",
+    "label": "Kansas City"
+  },
+  "nashville": {
+    "zone": "America/Chicago",
+    "label": "Nashville"
+  },
+  "central time": {
+    "zone": "America/Chicago",
+    "label": "Central Time"
+  },
+  "cst": {
+    "zone": "America/Chicago",
+    "label": "Central Time"
+  },
+  "cdt": {
+    "zone": "America/Chicago",
+    "label": "Central Time"
+  },
+  "ct": {
+    "zone": "America/Chicago",
+    "label": "Central Time"
+  },
+  "central": {
+    "zone": "America/Chicago",
+    "label": "Central Time"
+  },
+  "central standard time": {
+    "zone": "America/Chicago",
+    "label": "Central Time"
+  },
+  "denver": {
+    "zone": "America/Denver",
+    "label": "Denver"
+  },
+  "salt lake city": {
+    "zone": "America/Denver",
+    "label": "Salt Lake City"
+  },
+  "mountain time": {
+    "zone": "America/Denver",
+    "label": "Mountain Time"
+  },
+  "mst": {
+    "zone": "America/Denver",
+    "label": "Mountain Time"
+  },
+  "mdt": {
+    "zone": "America/Denver",
+    "label": "Mountain Time"
+  },
+  "mt": {
+    "zone": "America/Denver",
+    "label": "Mountain Time"
+  },
+  "mountain": {
+    "zone": "America/Denver",
+    "label": "Mountain Time"
+  },
+  "mountain standard time": {
+    "zone": "America/Denver",
+    "label": "Mountain Time"
+  },
+  "phoenix": {
+    "zone": "America/Phoenix",
+    "label": "Phoenix"
+  },
+  "los angeles": {
+    "zone": "America/Los_Angeles",
+    "label": "Los Angeles"
+  },
+  "la": {
+    "zone": "America/Los_Angeles",
+    "label": "Los Angeles"
+  },
+  "san francisco": {
+    "zone": "America/Los_Angeles",
+    "label": "San Francisco"
+  },
+  "sf": {
+    "zone": "America/Los_Angeles",
+    "label": "San Francisco"
+  },
+  "san diego": {
+    "zone": "America/Los_Angeles",
+    "label": "San Diego"
+  },
+  "san jose": {
+    "zone": "America/Los_Angeles",
+    "label": "San Jose"
+  },
+  "seattle": {
+    "zone": "America/Los_Angeles",
+    "label": "Seattle"
+  },
+  "portland": {
+    "zone": "America/Los_Angeles",
+    "label": "Portland"
+  },
+  "las vegas": {
+    "zone": "America/Los_Angeles",
+    "label": "Las Vegas"
+  },
+  "california": {
+    "zone": "America/Los_Angeles",
+    "label": "California"
+  },
+  "pacific time": {
+    "zone": "America/Los_Angeles",
+    "label": "Pacific Time"
+  },
+  "pst": {
+    "zone": "America/Los_Angeles",
+    "label": "Pacific Time"
+  },
+  "pdt": {
+    "zone": "America/Los_Angeles",
+    "label": "Pacific Time"
+  },
+  "pt": {
+    "zone": "America/Los_Angeles",
+    "label": "Pacific Time"
+  },
+  "pacific": {
+    "zone": "America/Los_Angeles",
+    "label": "Pacific Time"
+  },
+  "pacific standard time": {
+    "zone": "America/Los_Angeles",
+    "label": "Pacific Time"
+  },
+  "anchorage": {
+    "zone": "America/Anchorage",
+    "label": "Anchorage"
+  },
+  "alaska": {
+    "zone": "America/Anchorage",
+    "label": "Anchorage"
+  },
+  "honolulu": {
+    "zone": "Pacific/Honolulu",
+    "label": "Honolulu"
+  },
+  "hawaii": {
+    "zone": "Pacific/Honolulu",
+    "label": "Honolulu"
+  },
+  "hst": {
+    "zone": "Pacific/Honolulu",
+    "label": "Honolulu"
+  },
+  "toronto": {
+    "zone": "America/Toronto",
+    "label": "Toronto"
+  },
+  "ottawa": {
+    "zone": "America/Toronto",
+    "label": "Ottawa"
+  },
+  "montreal": {
+    "zone": "America/Toronto",
+    "label": "Montreal"
+  },
+  "vancouver": {
+    "zone": "America/Vancouver",
+    "label": "Vancouver"
+  },
+  "calgary": {
+    "zone": "America/Edmonton",
+    "label": "Calgary"
+  },
+  "edmonton": {
+    "zone": "America/Edmonton",
+    "label": "Edmonton"
+  },
+  "winnipeg": {
+    "zone": "America/Winnipeg",
+    "label": "Winnipeg"
+  },
+  "halifax": {
+    "zone": "America/Halifax",
+    "label": "Halifax"
+  },
+  "mexico city": {
+    "zone": "America/Mexico_City",
+    "label": "Mexico City"
+  },
+  "mexico": {
+    "zone": "America/Mexico_City",
+    "label": "Mexico City"
+  },
+  "cancun": {
+    "zone": "America/Cancun",
+    "label": "Cancun"
+  },
+  "havana": {
+    "zone": "America/Havana",
+    "label": "Havana"
+  },
+  "cuba": {
+    "zone": "America/Havana",
+    "label": "Havana"
+  },
+  "panama city": {
+    "zone": "America/Panama",
+    "label": "Panama City"
+  },
+  "panama": {
+    "zone": "America/Panama",
+    "label": "Panama City"
+  },
+  "kingston": {
+    "zone": "America/Jamaica",
+    "label": "Kingston"
+  },
+  "jamaica": {
+    "zone": "America/Jamaica",
+    "label": "Kingston"
+  },
+  "san juan": {
+    "zone": "America/Puerto_Rico",
+    "label": "San Juan"
+  },
+  "puerto rico": {
+    "zone": "America/Puerto_Rico",
+    "label": "San Juan"
+  },
+  "sao paulo": {
+    "zone": "America/Sao_Paulo",
+    "label": "São Paulo"
+  },
+  "rio de janeiro": {
+    "zone": "America/Sao_Paulo",
+    "label": "Rio de Janeiro"
+  },
+  "rio": {
+    "zone": "America/Sao_Paulo",
+    "label": "Rio de Janeiro"
+  },
+  "brasilia": {
+    "zone": "America/Sao_Paulo",
+    "label": "Brasília"
+  },
+  "brazil": {
+    "zone": "America/Sao_Paulo",
+    "label": "Brasília"
+  },
+  "buenos aires": {
+    "zone": "America/Argentina/Buenos_Aires",
+    "label": "Buenos Aires"
+  },
+  "argentina": {
+    "zone": "America/Argentina/Buenos_Aires",
+    "label": "Buenos Aires"
+  },
+  "santiago": {
+    "zone": "America/Santiago",
+    "label": "Santiago"
+  },
+  "chile": {
+    "zone": "America/Santiago",
+    "label": "Santiago"
+  },
+  "bogota": {
+    "zone": "America/Bogota",
+    "label": "Bogotá"
+  },
+  "colombia": {
+    "zone": "America/Bogota",
+    "label": "Bogotá"
+  },
+  "lima": {
+    "zone": "America/Lima",
+    "label": "Lima"
+  },
+  "peru": {
+    "zone": "America/Lima",
+    "label": "Lima"
+  },
+  "caracas": {
+    "zone": "America/Caracas",
+    "label": "Caracas"
+  },
+  "venezuela": {
+    "zone": "America/Caracas",
+    "label": "Caracas"
+  },
+  "quito": {
+    "zone": "America/Guayaquil",
+    "label": "Quito"
+  },
+  "ecuador": {
+    "zone": "America/Guayaquil",
+    "label": "Quito"
+  },
+  "la paz": {
+    "zone": "America/La_Paz",
+    "label": "La Paz"
+  },
+  "bolivia": {
+    "zone": "America/La_Paz",
+    "label": "La Paz"
+  },
+  "montevideo": {
+    "zone": "America/Montevideo",
+    "label": "Montevideo"
+  },
+  "uruguay": {
+    "zone": "America/Montevideo",
+    "label": "Montevideo"
+  },
+  "london": {
+    "zone": "Europe/London",
+    "label": "London"
+  },
+  "uk": {
+    "zone": "Europe/London",
+    "label": "London"
+  },
+  "united kingdom": {
+    "zone": "Europe/London",
+    "label": "London"
+  },
+  "england": {
+    "zone": "Europe/London",
+    "label": "London"
+  },
+  "britain": {
+    "zone": "Europe/London",
+    "label": "London"
+  },
+  "great britain": {
+    "zone": "Europe/London",
+    "label": "London"
+  },
+  "manchester": {
+    "zone": "Europe/London",
+    "label": "Manchester"
+  },
+  "edinburgh": {
+    "zone": "Europe/London",
+    "label": "Edinburgh"
+  },
+  "scotland": {
+    "zone": "Europe/London",
+    "label": "Edinburgh"
+  },
+  "glasgow": {
+    "zone": "Europe/London",
+    "label": "Glasgow"
+  },
+  "british time": {
+    "zone": "Europe/London",
+    "label": "British Time"
+  },
+  "bst": {
+    "zone": "Europe/London",
+    "label": "British Time"
+  },
+  "british summer time": {
+    "zone": "Europe/London",
+    "label": "British Time"
+  },
+  "dublin": {
+    "zone": "Europe/Dublin",
+    "label": "Dublin"
+  },
+  "ireland": {
+    "zone": "Europe/Dublin",
+    "label": "Dublin"
+  },
+  "lisbon": {
+    "zone": "Europe/Lisbon",
+    "label": "Lisbon"
+  },
+  "portugal": {
+    "zone": "Europe/Lisbon",
+    "label": "Lisbon"
+  },
+  "madrid": {
+    "zone": "Europe/Madrid",
+    "label": "Madrid"
+  },
+  "spain": {
+    "zone": "Europe/Madrid",
+    "label": "Madrid"
+  },
+  "barcelona": {
+    "zone": "Europe/Madrid",
+    "label": "Barcelona"
+  },
+  "paris": {
+    "zone": "Europe/Paris",
+    "label": "Paris"
+  },
+  "france": {
+    "zone": "Europe/Paris",
+    "label": "Paris"
+  },
+  "lyon": {
+    "zone": "Europe/Paris",
+    "label": "Lyon"
+  },
+  "marseille": {
+    "zone": "Europe/Paris",
+    "label": "Marseille"
+  },
+  "berlin": {
+    "zone": "Europe/Berlin",
+    "label": "Berlin"
+  },
+  "germany": {
+    "zone": "Europe/Berlin",
+    "label": "Berlin"
+  },
+  "munich": {
+    "zone": "Europe/Berlin",
+    "label": "Munich"
+  },
+  "frankfurt": {
+    "zone": "Europe/Berlin",
+    "label": "Frankfurt"
+  },
+  "hamburg": {
+    "zone": "Europe/Berlin",
+    "label": "Hamburg"
+  },
+  "amsterdam": {
+    "zone": "Europe/Amsterdam",
+    "label": "Amsterdam"
+  },
+  "netherlands": {
+    "zone": "Europe/Amsterdam",
+    "label": "Amsterdam"
+  },
+  "holland": {
+    "zone": "Europe/Amsterdam",
+    "label": "Amsterdam"
+  },
+  "brussels": {
+    "zone": "Europe/Brussels",
+    "label": "Brussels"
+  },
+  "belgium": {
+    "zone": "Europe/Brussels",
+    "label": "Brussels"
+  },
+  "luxembourg": {
+    "zone": "Europe/Luxembourg",
+    "label": "Luxembourg"
+  },
+  "zurich": {
+    "zone": "Europe/Zurich",
+    "label": "Zurich"
+  },
+  "switzerland": {
+    "zone": "Europe/Zurich",
+    "label": "Zurich"
+  },
+  "geneva": {
+    "zone": "Europe/Zurich",
+    "label": "Geneva"
+  },
+  "vienna": {
+    "zone": "Europe/Vienna",
+    "label": "Vienna"
+  },
+  "austria": {
+    "zone": "Europe/Vienna",
+    "label": "Vienna"
+  },
+  "rome": {
+    "zone": "Europe/Rome",
+    "label": "Rome"
+  },
+  "italy": {
+    "zone": "Europe/Rome",
+    "label": "Rome"
+  },
+  "milan": {
+    "zone": "Europe/Rome",
+    "label": "Milan"
+  },
+  "athens": {
+    "zone": "Europe/Athens",
+    "label": "Athens"
+  },
+  "greece": {
+    "zone": "Europe/Athens",
+    "label": "Athens"
+  },
+  "helsinki": {
+    "zone": "Europe/Helsinki",
+    "label": "Helsinki"
+  },
+  "finland": {
+    "zone": "Europe/Helsinki",
+    "label": "Helsinki"
+  },
+  "stockholm": {
+    "zone": "Europe/Stockholm",
+    "label": "Stockholm"
+  },
+  "sweden": {
+    "zone": "Europe/Stockholm",
+    "label": "Stockholm"
+  },
+  "oslo": {
+    "zone": "Europe/Oslo",
+    "label": "Oslo"
+  },
+  "norway": {
+    "zone": "Europe/Oslo",
+    "label": "Oslo"
+  },
+  "copenhagen": {
+    "zone": "Europe/Copenhagen",
+    "label": "Copenhagen"
+  },
+  "denmark": {
+    "zone": "Europe/Copenhagen",
+    "label": "Copenhagen"
+  },
+  "warsaw": {
+    "zone": "Europe/Warsaw",
+    "label": "Warsaw"
+  },
+  "poland": {
+    "zone": "Europe/Warsaw",
+    "label": "Warsaw"
+  },
+  "prague": {
+    "zone": "Europe/Prague",
+    "label": "Prague"
+  },
+  "czech republic": {
+    "zone": "Europe/Prague",
+    "label": "Prague"
+  },
+  "czechia": {
+    "zone": "Europe/Prague",
+    "label": "Prague"
+  },
+  "budapest": {
+    "zone": "Europe/Budapest",
+    "label": "Budapest"
+  },
+  "hungary": {
+    "zone": "Europe/Budapest",
+    "label": "Budapest"
+  },
+  "bucharest": {
+    "zone": "Europe/Bucharest",
+    "label": "Bucharest"
+  },
+  "romania": {
+    "zone": "Europe/Bucharest",
+    "label": "Bucharest"
+  },
+  "sofia": {
+    "zone": "Europe/Sofia",
+    "label": "Sofia"
+  },
+  "bulgaria": {
+    "zone": "Europe/Sofia",
+    "label": "Sofia"
+  },
+  "belgrade": {
+    "zone": "Europe/Belgrade",
+    "label": "Belgrade"
+  },
+  "serbia": {
+    "zone": "Europe/Belgrade",
+    "label": "Belgrade"
+  },
+  "zagreb": {
+    "zone": "Europe/Zagreb",
+    "label": "Zagreb"
+  },
+  "croatia": {
+    "zone": "Europe/Zagreb",
+    "label": "Zagreb"
+  },
+  "kyiv": {
+    "zone": "Europe/Kyiv",
+    "label": "Kyiv"
+  },
+  "kiev": {
+    "zone": "Europe/Kyiv",
+    "label": "Kyiv"
+  },
+  "ukraine": {
+    "zone": "Europe/Kyiv",
+    "label": "Kyiv"
+  },
+  "moscow": {
+    "zone": "Europe/Moscow",
+    "label": "Moscow"
+  },
+  "russia": {
+    "zone": "Europe/Moscow",
+    "label": "Moscow"
+  },
+  "istanbul": {
+    "zone": "Europe/Istanbul",
+    "label": "Istanbul"
+  },
+  "turkey": {
+    "zone": "Europe/Istanbul",
+    "label": "Istanbul"
+  },
+  "turkiye": {
+    "zone": "Europe/Istanbul",
+    "label": "Istanbul"
+  },
+  "reykjavik": {
+    "zone": "Atlantic/Reykjavik",
+    "label": "Reykjavik"
+  },
+  "iceland": {
+    "zone": "Atlantic/Reykjavik",
+    "label": "Reykjavik"
+  },
+  "central european time": {
+    "zone": "Europe/Paris",
+    "label": "Central European Time"
+  },
+  "cet": {
+    "zone": "Europe/Paris",
+    "label": "Central European Time"
+  },
+  "cest": {
+    "zone": "Europe/Paris",
+    "label": "Central European Time"
+  },
+  "cairo": {
+    "zone": "Africa/Cairo",
+    "label": "Cairo"
+  },
+  "egypt": {
+    "zone": "Africa/Cairo",
+    "label": "Cairo"
+  },
+  "lagos": {
+    "zone": "Africa/Lagos",
+    "label": "Lagos"
+  },
+  "nigeria": {
+    "zone": "Africa/Lagos",
+    "label": "Lagos"
+  },
+  "nairobi": {
+    "zone": "Africa/Nairobi",
+    "label": "Nairobi"
+  },
+  "kenya": {
+    "zone": "Africa/Nairobi",
+    "label": "Nairobi"
+  },
+  "johannesburg": {
+    "zone": "Africa/Johannesburg",
+    "label": "Johannesburg"
+  },
+  "south africa": {
+    "zone": "Africa/Johannesburg",
+    "label": "Johannesburg"
+  },
+  "cape town": {
+    "zone": "Africa/Johannesburg",
+    "label": "Cape Town"
+  },
+  "casablanca": {
+    "zone": "Africa/Casablanca",
+    "label": "Casablanca"
+  },
+  "morocco": {
+    "zone": "Africa/Casablanca",
+    "label": "Casablanca"
+  },
+  "accra": {
+    "zone": "Africa/Accra",
+    "label": "Accra"
+  },
+  "ghana": {
+    "zone": "Africa/Accra",
+    "label": "Accra"
+  },
+  "addis ababa": {
+    "zone": "Africa/Addis_Ababa",
+    "label": "Addis Ababa"
+  },
+  "ethiopia": {
+    "zone": "Africa/Addis_Ababa",
+    "label": "Addis Ababa"
+  },
+  "algiers": {
+    "zone": "Africa/Algiers",
+    "label": "Algiers"
+  },
+  "algeria": {
+    "zone": "Africa/Algiers",
+    "label": "Algiers"
+  },
+  "tunis": {
+    "zone": "Africa/Tunis",
+    "label": "Tunis"
+  },
+  "tunisia": {
+    "zone": "Africa/Tunis",
+    "label": "Tunis"
+  },
+  "dar es salaam": {
+    "zone": "Africa/Dar_es_Salaam",
+    "label": "Dar es Salaam"
+  },
+  "tanzania": {
+    "zone": "Africa/Dar_es_Salaam",
+    "label": "Dar es Salaam"
+  },
+  "kampala": {
+    "zone": "Africa/Kampala",
+    "label": "Kampala"
+  },
+  "uganda": {
+    "zone": "Africa/Kampala",
+    "label": "Kampala"
+  },
+  "dubai": {
+    "zone": "Asia/Dubai",
+    "label": "Dubai"
+  },
+  "uae": {
+    "zone": "Asia/Dubai",
+    "label": "Dubai"
+  },
+  "united arab emirates": {
+    "zone": "Asia/Dubai",
+    "label": "Dubai"
+  },
+  "abu dhabi": {
+    "zone": "Asia/Dubai",
+    "label": "Abu Dhabi"
+  },
+  "doha": {
+    "zone": "Asia/Qatar",
+    "label": "Doha"
+  },
+  "qatar": {
+    "zone": "Asia/Qatar",
+    "label": "Doha"
+  },
+  "riyadh": {
+    "zone": "Asia/Riyadh",
+    "label": "Riyadh"
+  },
+  "saudi arabia": {
+    "zone": "Asia/Riyadh",
+    "label": "Riyadh"
+  },
+  "jeddah": {
+    "zone": "Asia/Riyadh",
+    "label": "Jeddah"
+  },
+  "kuwait city": {
+    "zone": "Asia/Kuwait",
+    "label": "Kuwait City"
+  },
+  "kuwait": {
+    "zone": "Asia/Kuwait",
+    "label": "Kuwait City"
+  },
+  "tehran": {
+    "zone": "Asia/Tehran",
+    "label": "Tehran"
+  },
+  "iran": {
+    "zone": "Asia/Tehran",
+    "label": "Tehran"
+  },
+  "baghdad": {
+    "zone": "Asia/Baghdad",
+    "label": "Baghdad"
+  },
+  "iraq": {
+    "zone": "Asia/Baghdad",
+    "label": "Baghdad"
+  },
+  "jerusalem": {
+    "zone": "Asia/Jerusalem",
+    "label": "Jerusalem"
+  },
+  "israel": {
+    "zone": "Asia/Jerusalem",
+    "label": "Jerusalem"
+  },
+  "tel aviv": {
+    "zone": "Asia/Jerusalem",
+    "label": "Tel Aviv"
+  },
+  "amman": {
+    "zone": "Asia/Amman",
+    "label": "Amman"
+  },
+  "jordan": {
+    "zone": "Asia/Amman",
+    "label": "Amman"
+  },
+  "beirut": {
+    "zone": "Asia/Beirut",
+    "label": "Beirut"
+  },
+  "lebanon": {
+    "zone": "Asia/Beirut",
+    "label": "Beirut"
+  },
+  "muscat": {
+    "zone": "Asia/Muscat",
+    "label": "Muscat"
+  },
+  "oman": {
+    "zone": "Asia/Muscat",
+    "label": "Muscat"
+  },
+  "karachi": {
+    "zone": "Asia/Karachi",
+    "label": "Karachi"
+  },
+  "pakistan": {
+    "zone": "Asia/Karachi",
+    "label": "Karachi"
+  },
+  "lahore": {
+    "zone": "Asia/Karachi",
+    "label": "Lahore"
+  },
+  "islamabad": {
+    "zone": "Asia/Karachi",
+    "label": "Islamabad"
+  },
+  "delhi": {
+    "zone": "Asia/Kolkata",
+    "label": "Delhi"
+  },
+  "new delhi": {
+    "zone": "Asia/Kolkata",
+    "label": "Delhi"
+  },
+  "mumbai": {
+    "zone": "Asia/Kolkata",
+    "label": "Mumbai"
+  },
+  "bombay": {
+    "zone": "Asia/Kolkata",
+    "label": "Mumbai"
+  },
+  "kolkata": {
+    "zone": "Asia/Kolkata",
+    "label": "Kolkata"
+  },
+  "calcutta": {
+    "zone": "Asia/Kolkata",
+    "label": "Kolkata"
+  },
+  "bangalore": {
+    "zone": "Asia/Kolkata",
+    "label": "Bangalore"
+  },
+  "bengaluru": {
+    "zone": "Asia/Kolkata",
+    "label": "Bangalore"
+  },
+  "chennai": {
+    "zone": "Asia/Kolkata",
+    "label": "Chennai"
+  },
+  "madras": {
+    "zone": "Asia/Kolkata",
+    "label": "Chennai"
+  },
+  "hyderabad": {
+    "zone": "Asia/Kolkata",
+    "label": "Hyderabad"
+  },
+  "pune": {
+    "zone": "Asia/Kolkata",
+    "label": "Pune"
+  },
+  "india": {
+    "zone": "Asia/Kolkata",
+    "label": "India"
+  },
+  "india standard time": {
+    "zone": "Asia/Kolkata",
+    "label": "India Standard Time"
+  },
+  "ist": {
+    "zone": "Asia/Kolkata",
+    "label": "India Standard Time"
+  },
+  "dhaka": {
+    "zone": "Asia/Dhaka",
+    "label": "Dhaka"
+  },
+  "bangladesh": {
+    "zone": "Asia/Dhaka",
+    "label": "Dhaka"
+  },
+  "kathmandu": {
+    "zone": "Asia/Kathmandu",
+    "label": "Kathmandu"
+  },
+  "nepal": {
+    "zone": "Asia/Kathmandu",
+    "label": "Kathmandu"
+  },
+  "colombo": {
+    "zone": "Asia/Colombo",
+    "label": "Colombo"
+  },
+  "sri lanka": {
+    "zone": "Asia/Colombo",
+    "label": "Colombo"
+  },
+  "bangkok": {
+    "zone": "Asia/Bangkok",
+    "label": "Bangkok"
+  },
+  "thailand": {
+    "zone": "Asia/Bangkok",
+    "label": "Bangkok"
+  },
+  "hanoi": {
+    "zone": "Asia/Ho_Chi_Minh",
+    "label": "Hanoi"
+  },
+  "vietnam": {
+    "zone": "Asia/Ho_Chi_Minh",
+    "label": "Hanoi"
+  },
+  "ho chi minh city": {
+    "zone": "Asia/Ho_Chi_Minh",
+    "label": "Ho Chi Minh City"
+  },
+  "saigon": {
+    "zone": "Asia/Ho_Chi_Minh",
+    "label": "Ho Chi Minh City"
+  },
+  "jakarta": {
+    "zone": "Asia/Jakarta",
+    "label": "Jakarta"
+  },
+  "indonesia": {
+    "zone": "Asia/Jakarta",
+    "label": "Jakarta"
+  },
+  "singapore": {
+    "zone": "Asia/Singapore",
+    "label": "Singapore"
+  },
+  "kuala lumpur": {
+    "zone": "Asia/Kuala_Lumpur",
+    "label": "Kuala Lumpur"
+  },
+  "malaysia": {
+    "zone": "Asia/Kuala_Lumpur",
+    "label": "Kuala Lumpur"
+  },
+  "manila": {
+    "zone": "Asia/Manila",
+    "label": "Manila"
+  },
+  "philippines": {
+    "zone": "Asia/Manila",
+    "label": "Manila"
+  },
+  "hong kong": {
+    "zone": "Asia/Hong_Kong",
+    "label": "Hong Kong"
+  },
+  "taipei": {
+    "zone": "Asia/Taipei",
+    "label": "Taipei"
+  },
+  "taiwan": {
+    "zone": "Asia/Taipei",
+    "label": "Taipei"
+  },
+  "beijing": {
+    "zone": "Asia/Shanghai",
+    "label": "Beijing"
+  },
+  "china": {
+    "zone": "Asia/Shanghai",
+    "label": "Beijing"
+  },
+  "shanghai": {
+    "zone": "Asia/Shanghai",
+    "label": "Shanghai"
+  },
+  "shenzhen": {
+    "zone": "Asia/Shanghai",
+    "label": "Shenzhen"
+  },
+  "guangzhou": {
+    "zone": "Asia/Shanghai",
+    "label": "Guangzhou"
+  },
+  "seoul": {
+    "zone": "Asia/Seoul",
+    "label": "Seoul"
+  },
+  "south korea": {
+    "zone": "Asia/Seoul",
+    "label": "Seoul"
+  },
+  "korea": {
+    "zone": "Asia/Seoul",
+    "label": "Seoul"
+  },
+  "kst": {
+    "zone": "Asia/Seoul",
+    "label": "Seoul"
+  },
+  "tokyo": {
+    "zone": "Asia/Tokyo",
+    "label": "Tokyo"
+  },
+  "japan": {
+    "zone": "Asia/Tokyo",
+    "label": "Tokyo"
+  },
+  "jst": {
+    "zone": "Asia/Tokyo",
+    "label": "Tokyo"
+  },
+  "osaka": {
+    "zone": "Asia/Tokyo",
+    "label": "Osaka"
+  },
+  "kyoto": {
+    "zone": "Asia/Tokyo",
+    "label": "Kyoto"
+  },
+  "yangon": {
+    "zone": "Asia/Yangon",
+    "label": "Yangon"
+  },
+  "myanmar": {
+    "zone": "Asia/Yangon",
+    "label": "Yangon"
+  },
+  "rangoon": {
+    "zone": "Asia/Yangon",
+    "label": "Yangon"
+  },
+  "phnom penh": {
+    "zone": "Asia/Phnom_Penh",
+    "label": "Phnom Penh"
+  },
+  "cambodia": {
+    "zone": "Asia/Phnom_Penh",
+    "label": "Phnom Penh"
+  },
+  "kabul": {
+    "zone": "Asia/Kabul",
+    "label": "Kabul"
+  },
+  "afghanistan": {
+    "zone": "Asia/Kabul",
+    "label": "Kabul"
+  },
+  "tashkent": {
+    "zone": "Asia/Tashkent",
+    "label": "Tashkent"
+  },
+  "uzbekistan": {
+    "zone": "Asia/Tashkent",
+    "label": "Tashkent"
+  },
+  "almaty": {
+    "zone": "Asia/Almaty",
+    "label": "Almaty"
+  },
+  "kazakhstan": {
+    "zone": "Asia/Almaty",
+    "label": "Almaty"
+  },
+  "baku": {
+    "zone": "Asia/Baku",
+    "label": "Baku"
+  },
+  "azerbaijan": {
+    "zone": "Asia/Baku",
+    "label": "Baku"
+  },
+  "tbilisi": {
+    "zone": "Asia/Tbilisi",
+    "label": "Tbilisi"
+  },
+  "yerevan": {
+    "zone": "Asia/Yerevan",
+    "label": "Yerevan"
+  },
+  "armenia": {
+    "zone": "Asia/Yerevan",
+    "label": "Yerevan"
+  },
+  "ulaanbaatar": {
+    "zone": "Asia/Ulaanbaatar",
+    "label": "Ulaanbaatar"
+  },
+  "mongolia": {
+    "zone": "Asia/Ulaanbaatar",
+    "label": "Ulaanbaatar"
+  },
+  "sydney": {
+    "zone": "Australia/Sydney",
+    "label": "Sydney"
+  },
+  "aest": {
+    "zone": "Australia/Sydney",
+    "label": "Sydney"
+  },
+  "aedt": {
+    "zone": "Australia/Sydney",
+    "label": "Sydney"
+  },
+  "canberra": {
+    "zone": "Australia/Sydney",
+    "label": "Canberra"
+  },
+  "melbourne": {
+    "zone": "Australia/Melbourne",
+    "label": "Melbourne"
+  },
+  "brisbane": {
+    "zone": "Australia/Brisbane",
+    "label": "Brisbane"
+  },
+  "perth": {
+    "zone": "Australia/Perth",
+    "label": "Perth"
+  },
+  "adelaide": {
+    "zone": "Australia/Adelaide",
+    "label": "Adelaide"
+  },
+  "darwin": {
+    "zone": "Australia/Darwin",
+    "label": "Darwin"
+  },
+  "hobart": {
+    "zone": "Australia/Hobart",
+    "label": "Hobart"
+  },
+  "auckland": {
+    "zone": "Pacific/Auckland",
+    "label": "Auckland"
+  },
+  "new zealand": {
+    "zone": "Pacific/Auckland",
+    "label": "Auckland"
+  },
+  "nzst": {
+    "zone": "Pacific/Auckland",
+    "label": "Auckland"
+  },
+  "nzdt": {
+    "zone": "Pacific/Auckland",
+    "label": "Auckland"
+  },
+  "wellington": {
+    "zone": "Pacific/Auckland",
+    "label": "Wellington"
+  },
+  "fiji": {
+    "zone": "Pacific/Fiji",
+    "label": "Fiji"
+  },
+  "guam": {
+    "zone": "Pacific/Guam",
+    "label": "Guam"
+  },
+  "tahiti": {
+    "zone": "Pacific/Tahiti",
+    "label": "Tahiti"
+  },
+  "port moresby": {
+    "zone": "Pacific/Port_Moresby",
+    "label": "Port Moresby"
+  },
+  "papua new guinea": {
+    "zone": "Pacific/Port_Moresby",
+    "label": "Port Moresby"
+  },
+  "utc": {
+    "zone": "UTC",
+    "label": "UTC"
+  },
+  "gmt": {
+    "zone": "UTC",
+    "label": "UTC"
+  },
+  "zulu": {
+    "zone": "UTC",
+    "label": "UTC"
+  },
+  "greenwich mean time": {
+    "zone": "UTC",
+    "label": "UTC"
+  },
+  "coordinated universal time": {
+    "zone": "UTC",
+    "label": "UTC"
+  }
+}

@@ -113,8 +113,8 @@ It is also the foundation of something bigger. **The Hive** is the plan to grow 
   about 40 ms. Type, or just talk; push-to-talk and an optional **"Hey Beekeeper"** wake word are built in.
 - **Dictation anywhere.** `Alt+Shift+D`, speak in English, Hindi or both, and Beekeeper types the text into whatever app has
   the cursor - with spoken punctuation ("comma", "new line", "पूर्ण विराम").
-- **Capture Studio.** `Alt+Shift+S` takes a screenshot and opens a glowing, Samsung-style preview: crop, draw, blur,
-  **pin to screen**, copy, share, save, set as wallpaper, extract the text or hide sensitive information automatically.
+- **Capture Studio.** `Alt+Shift+S` takes a screenshot and opens a glowing, Samsung-style preview: scroll capture, crop, draw,
+  blur, **pin to screen**, copy, share, save, set as wallpaper, extract the text or hide sensitive information automatically.
 - **Circle to Search for your whole desktop.** `Alt+Shift+C` freezes the screen, you draw a glowing lasso around anything,
   and Beekeeper reads it (offline OCR) and offers copy, search, translate, **read aloud** and more.
 - **Daily briefing.** "Good morning" gives you the date, the weather, today's reminders and timers and how many notes you saved,
@@ -177,10 +177,12 @@ _"5 मिनट का टाइमर लगाओ"_ · _"chrome kholo"_ · _"
 
 `Alt+Shift+S` (or "take a screenshot") captures the display under the mouse and opens a glowing preview: the picture floats
 in a soft gradient glow whose colours drift around it like liquid light (a ribbon of light circles the border as it opens;
-there are no hard edges or corner marks, and the glow can be turned off or left still with reduced motion), with **Photo
+there are no hard edges or corner marks, and the glow can be turned off or left still with reduced motion). Drag the
+picture's edges to cut it narrower, or widen and heighten it again up to the whole screen that was taken. It has **Photo
 assist** (extract the text, or **hide sensitive information** such as
 e-mail addresses, phone numbers and card numbers with one click), **Set as wallpaper**, and a toolbar with **Edit** (crop,
-pen, highlighter, arrow, shapes, text, blur), **Pin to screen** (an always-on-top copy you can drag, zoom with the wheel and
+pen, highlighter, arrow, shapes, text, blur), **Scroll capture** (scrolls the window under the picture and stitches what
+comes next into one long picture, until the page ends, Esc or a move of the mouse), **Pin to screen** (an always-on-top copy you can drag, zoom with the wheel and
 make see-through with `Ctrl` + wheel), **Copy**, **Share** (copy as file, open with, e-mail, show in folder) and **Save**
 (`Pictures\Beekeeper`, or the folder you choose; automatic saving can be turned off).
 

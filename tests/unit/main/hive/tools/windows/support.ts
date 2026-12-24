@@ -128,12 +128,19 @@ export class FakePlacer implements WindowPlacerPort {
     return Promise.resolve(this.isThere(window) ? (this.standings.get(window.id) ?? null) : null);
   }
 
-  async place(window: WindowKey, target: Target, signal: AbortSignal): Promise<PlaceOutcome> {
+  async place(
+    window: WindowKey,
+    target: Target,
+    signal: AbortSignal,
+    mayChange?: () => boolean,
+  ): Promise<PlaceOutcome> {
     this.placeCalls += 1;
     this.active += 1;
     this.maxActive = Math.max(this.maxActive, this.active);
     try {
       if (this.gate !== null) await this.gate;
+      // As the placer of this PC does: asked right before the window would be changed, after any wait.
+      if (mayChange !== undefined && !mayChange()) return { ok: false, reason: 'blocked' };
       return this.placeNow(window, target, signal);
     } finally {
       this.active -= 1;
@@ -174,6 +181,16 @@ export class FakePlacer implements WindowPlacerPort {
     return { ok: true, standing };
   }
 
+  /** The windows that were asked to close; a window that `answers` refuses is not asked. */
+  readonly closed: string[] = [];
+
+  close(window: WindowKey): boolean {
+    const answer = this.answers.get(window.id);
+    if (!this.isThere(window) || answer?.ok === false) return false;
+    this.closed.push(window.id);
+    return true;
+  }
+
   restore(window: WindowKey, token: string, _signal?: AbortSignal): Promise<PlaceOutcome> {
     if (!this.isThere(window)) return Promise.resolve({ ok: false, reason: 'gone' });
     this.restored.push({ id: window.id, token });
@@ -203,6 +220,9 @@ export interface WindowsWorld {
     ignoresWanted: boolean;
     /** The question that was asked last of the windows that are not shown: which programs it wants to hear of. */
     lastWanted: ((app: string) => boolean) | undefined;
+    /** The windows that were brought to the front, and whether Windows lets one come there. */
+    activated: string[];
+    activates: boolean;
   };
   monitors: { list: Monitor[] };
   signal: AbortSignal;
@@ -231,6 +251,8 @@ export function windowsWorld(
     notShownFails: false,
     ignoresWanted: false,
     lastWanted: undefined as ((app: string) => boolean) | undefined,
+    activated: [] as string[],
+    activates: true,
   };
   for (const window of windows) placer.add(window.id, window.bounds);
   placer.titleSource = (id) =>
@@ -265,6 +287,11 @@ export function windowsWorld(
             },
           }
         : {}),
+      activate: (window, _signal, stillThere) => {
+        if (stillThere?.() === false) return Promise.resolve(false);
+        probe.activated.push(window.id);
+        return Promise.resolve(probe.activates);
+      },
     },
     placer,
     monitors: () => monitors.list,

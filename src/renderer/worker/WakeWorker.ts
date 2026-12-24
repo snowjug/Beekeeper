@@ -1,6 +1,11 @@
 import type { Bridge } from '@shared/ipc/bridge';
 import type { WorkerConfig, WorkerStatus } from '@shared/ipc/types';
-import { phraseMatches } from '@shared/wake/phrase';
+import {
+  confirmsPhrase,
+  findPhrase,
+  phraseMatches,
+  type RecognizedWord,
+} from '@shared/wake/phrase';
 import {
   MIC_ERROR_HELP,
   MicError,
@@ -19,8 +24,8 @@ const COOLDOWN_MS = 3000;
 const MODEL_IDLE_MS = 15 * 60_000;
 const INVALID_PHRASE = 'The wake phrase is not valid.';
 
-/** What the worker does with a recognition: feed it audio, ask it to finish, let it go. */
-export type WakeListener = Pick<WakeRecognition, 'feed' | 'flush' | 'close'>;
+/** What the worker does with a recognition: feed it audio, ask it to finish, hear a part again, let it go. */
+export type WakeListener = Pick<WakeRecognition, 'feed' | 'flush' | 'hearAgain' | 'close'>;
 
 /** What the worker takes from the page, so that a test can put its own in place of the microphone and Vosk. */
 export interface WakeWorkerDeps {
@@ -47,8 +52,8 @@ function signatureOf(config: WorkerConfig): string {
 /**
  * The hidden wake-word listener: microphone -> energy gate -> Vosk with a grammar made of the configured phrase. It
  * runs only while the main process says it should (setting on, model ready, not paused) and reports
- * its state so the tray can show the "armed" icon. A wake is decided on a final result only, by the strict matcher of
- * the phrase. Audio never leaves this window.
+ * its state so the tray can show the "armed" icon. A wake is decided on a final result only: the phrase, its first word
+ * clearly heard, and heard once more by a grammar that also holds what sounds like it. Audio never leaves this window.
  */
 export class WakeWorker {
   private config: WorkerConfig | null = null;
@@ -59,6 +64,8 @@ export class WakeWorker {
   private readonly models = new ModelHost();
   private runningWith: string | null = null;
   private cooldownUntil = 0;
+  /** A second look is under way: results that come meanwhile are the same words or what followed them. */
+  private checking = false;
   private rotateTimer: number | null = null;
   private applying = false;
   private again = false;
@@ -202,7 +209,7 @@ export class WakeWorker {
     this.recognition?.close();
     this.gate.reset();
     this.recognition = this.deps.listen(this.models, modelUrl, grammar.json, {
-      onFinal: (text) => this.onFinal(text, modelUrl, grammar),
+      onFinal: (text, words) => this.onFinal(text, words, modelUrl, grammar),
       onError: (message) => this.onFailure(message, grammar),
     });
   }
@@ -217,16 +224,41 @@ export class WakeWorker {
     void this.report({ state: 'error', message });
   }
 
-  private onFinal(text: string, modelUrl: string, grammar: WakeGrammar): void {
-    if (grammar.version !== this.version) return;
+  private onFinal(
+    text: string,
+    words: readonly RecognizedWord[],
+    modelUrl: string,
+    grammar: WakeGrammar,
+  ): void {
+    if (grammar.version !== this.version || this.checking) return;
     if (!phraseMatches({ text, final: true }, grammar.phrase, grammar.aliases)) return;
-    if (Date.now() < this.cooldownUntil) return;
-    this.cooldownUntil = Date.now() + COOLDOWN_MS;
-    void this.bridge
-      .invoke('voice:wakeDetected', { phrase: grammar.phrase })
-      .catch(() => undefined);
-    // A fresh session forgets the phrase so one utterance cannot trigger twice.
-    this.openSession(modelUrl, grammar);
+    const found = findPhrase(words, grammar.phrase, grammar.aliases);
+    if (found === null || Date.now() < this.cooldownUntil) return;
+    void this.confirm(found, modelUrl, grammar);
+  }
+
+  /** The phrase is heard once more, by a grammar that also holds what sounds like it, before it wakes Beekeeper. */
+  private async confirm(
+    found: { start: number; end: number },
+    modelUrl: string,
+    grammar: WakeGrammar,
+  ): Promise<void> {
+    const listening = this.recognition;
+    if (!listening) return;
+    this.checking = true;
+    try {
+      const heard = await listening.hearAgain(found.start, found.end, grammar.check);
+      if (grammar.version !== this.version) return;
+      if (!confirmsPhrase(heard, grammar.phrase, grammar.aliases)) return;
+      this.cooldownUntil = Date.now() + COOLDOWN_MS;
+      void this.bridge
+        .invoke('voice:wakeDetected', { phrase: grammar.phrase })
+        .catch(() => undefined);
+      // A fresh session forgets the phrase so one utterance cannot trigger twice.
+      this.openSession(modelUrl, grammar);
+    } finally {
+      this.checking = false;
+    }
   }
 
   private stop(): void {

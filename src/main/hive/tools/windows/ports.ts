@@ -85,6 +85,11 @@ export interface WindowPlacerPort {
   ): Promise<PlaceOutcome>;
   /** Puts a window as it was when `token` was made (its state and its place). Never rejects. */
   restore(window: WindowKey, token: string, signal: AbortSignal): Promise<PlaceOutcome>;
+  /**
+   * Asks the window of a key to close, as its close button does (a program with unsaved work asks about it), without waiting for it; false when the window is gone, is another one, or Windows refuses (a program that
+   * runs with more rights). Never throws.
+   */
+  close(window: WindowKey): boolean;
 }
 
 /** The monitors that are connected, with the part of each that is free of the taskbar. Empty when they cannot be told. Never throws. */

@@ -48,6 +48,7 @@ describe('brightness matching', () => {
 
   it.each([
     ['set brightness to 70%', set(70)],
+    ['said brightness to forty', set(40)],
     ['brightness 70', set(70)],
     ['set the screen brightness to 50 percent', set(50)],
     ['brightness at forty', set(40)],

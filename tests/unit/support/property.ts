@@ -95,9 +95,9 @@ function numberFromEnvironment(name: string): number | null {
 export function property(
   name: string,
   body: (random: Random, run: number) => void,
-  options: { runs?: number } = {},
+  options: { runs?: number; timeout?: number } = {},
 ): void {
-  it(name, () => {
+  const test = (): void => {
     const runs = numberFromEnvironment('BEEKEEPER_RUNS') ?? options.runs ?? DEFAULT_RUNS;
     const first = numberFromEnvironment('BEEKEEPER_SEED') ?? Math.floor(Math.random() * 2 ** 31);
     for (let run = 0; run < runs; run += 1) {
@@ -112,7 +112,8 @@ export function property(
         );
       }
     }
-  });
+  };
+  it(name, test, options.timeout);
 }
 
 /** The same for a body that has to wait for something: each run is finished before the next one begins. */

@@ -81,7 +81,7 @@ export function LanguageVoiceScreen({
           Pick your <span className="bk-brand-text">language &amp; voice</span>
         </>
       }
-      description="Beekeeper understands Hindi, English and Hinglish, all on this PC."
+      description="Hindi, English and Hinglish."
     >
       <Reveal className="mt-3 w-full text-left">
         <h2

@@ -401,6 +401,7 @@ describe('a step that makes the text of a box look like a key is refused or aske
         }
       }
     },
-    { runs: 6000 },
+    // 6000 runs take over 5 s on a slow CI runner with coverage.
+    { runs: 6000, timeout: 30_000 },
   );
 });

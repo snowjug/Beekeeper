@@ -16,21 +16,19 @@ export const AUTONOMY_LABELS: Readonly<
 > = {
   suggest: {
     label: 'Suggest only',
-    description:
-      'Beekeeper tells you what it would do and leaves every step to you. On the screen it shows you where to click.',
+    description: 'Tells you what it would do. You do it.',
   },
   ask: {
     label: 'Ask every time',
-    description: 'Beekeeper asks before every step that changes anything.',
+    description: 'Asks before every change.',
   },
   'ask-risky': {
     label: 'Ask for risky steps',
-    description: 'Small, easily undone steps run on their own. Anything that changes content asks.',
+    description: 'Small undoable steps run on their own.',
   },
   'allow-list': {
     label: 'Autonomous inside my allow-list',
-    description:
-      'Steps inside apps you allowed run on their own. Everything else, and every risky step, asks.',
+    description: 'Allowed apps and small system steps run. The rest ask.',
   },
 };
 

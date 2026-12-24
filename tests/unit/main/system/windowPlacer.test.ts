@@ -536,6 +536,16 @@ class FakeDesktop implements Win32Placer {
     return written.length;
   };
 
+  /** The messages that were posted to windows. */
+  readonly posted: { handle: number; message: number }[] = [];
+
+  postMessageW = (handle: number, message: number): number => {
+    this.enter('postMessageW');
+    if (!this.windows.has(handle)) return 0;
+    this.posted.push({ handle, message });
+    return 1;
+  };
+
   removePropW = (handle: number, name: Buffer): number => {
     this.enter('removePropW');
     const props = this.windows.get(handle)?.props;
@@ -588,6 +598,22 @@ const STOPPED: PlaceOutcome = { ok: false, reason: 'stopped' };
 
 /** What the placer says of a window that is in its normal state at the left half of the monitor. */
 const LEFT_HALF_WINDOW_RECT = { left: -7, top: 0, right: 967, bottom: 1047 };
+
+describe('closing a window', () => {
+  it('posts WM_CLOSE to the window of the key, as its close button does', () => {
+    const { desktop, placer } = scene();
+    const key = { id: String(HANDLE), pid: PID };
+    expect(placer.close(key)).toBe(true);
+    expect(desktop.posted).toEqual([{ handle: HANDLE, message: 0x0010 }]);
+  });
+
+  it('posts nothing to a window that is gone, or that is of another process now', () => {
+    const { desktop, placer } = scene();
+    expect(placer.close({ id: String(HANDLE), pid: PID + 1 })).toBe(false);
+    expect(placer.close({ id: '999999', pid: PID })).toBe(false);
+    expect(desktop.posted).toEqual([]);
+  });
+});
 
 describe('the window in front', () => {
   it('is the top-level window of the one that has the keys, with its process', () => {
@@ -1468,6 +1494,15 @@ describe('putting a window in a state', () => {
     expect(outcome).toMatchObject({ ok: true, standing: { state: 'normal' } });
   });
 
+  it('brings a minimized window back as it was, maximized, with one restore (unminimize)', async () => {
+    const { desktop, placer } = scene({
+      window: { show: SW_SHOWMINIMIZED, flags: WPF_RESTORETOMAXIMIZED },
+    });
+    const outcome = await placer.place(KEY, { state: 'unminimize' }, signal);
+    expect(desktop.shows).toEqual([SW_RESTORE]);
+    expect(outcome).toMatchObject({ ok: true, standing: { state: 'maximized' } });
+  });
+
   it('asks a window that is normal to restore all the same, and has it at once', async () => {
     const { desktop, placer } = scene();
     expect(await placer.place(KEY, { state: 'restore' }, signal)).toMatchObject({
@@ -1902,6 +1937,13 @@ describe('the assistant bar, while a window is changed in a way that gives it th
       'waited',
       'let go',
     ]);
+  });
+
+  // "Switch to" goes to the window: a bar that was held would take the keys back a moment later (c-cor 133119 F1).
+  it('is not held for a window that is unminimized to be gone to', async () => {
+    const { placer, log } = barScene({ window: { show: SW_SHOWMINIMIZED } });
+    expect(await placer.place(KEY, { state: 'unminimize' }, signal)).toMatchObject({ ok: true });
+    expect(log).toEqual(['showWindowAsync']);
   });
 
   it('is held for the restore of a window that is put in a place, and not for the putting of it', async () => {
@@ -2624,8 +2666,12 @@ describe('the placer of this PC', () => {
         'dwmapi.dll',
         'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
       ],
+      [
+        'user32.dll',
+        'int PostMessageW(intptr_t hWnd, uint32 Msg, uintptr_t wParam, intptr_t lParam)',
+      ],
     ]);
-    expect(Object.keys(functions)).toHaveLength(17);
+    expect(Object.keys(functions)).toHaveLength(18);
   });
 });
 

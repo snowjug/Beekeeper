@@ -109,11 +109,13 @@ export function ConfirmCardView({ card, index }: { card: ConfirmCard; index: num
                     ? 'copy'
                     : card.action === 'workspace'
                       ? 'app'
-                      : card.action === 'workspace-delete'
+                      : card.action === 'workspace-delete' || card.action === 'note-delete'
                         ? 'trash'
-                        : card.action === 'agent-action' || card.action === 'start-task'
-                          ? 'sparkle'
-                          : 'power';
+                        : card.action === 'timers-cancel'
+                          ? 'timer'
+                          : card.action === 'agent-action' || card.action === 'start-task'
+                            ? 'sparkle'
+                            : 'power';
 
   return (
     <CardShell
@@ -121,6 +123,7 @@ export function ConfirmCardView({ card, index }: { card: ConfirmCard; index: num
       index={index}
       icon={icon}
       title={card.action === 'agent-action' ? 'Beekeeper asks permission' : 'Please confirm'}
+      quiet
       className="ring-1 ring-accent/30"
     >
       <p className="text-lg font-semibold [overflow-wrap:anywhere]">{card.title}</p>

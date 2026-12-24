@@ -1,6 +1,6 @@
 import type { CardIcon, CommandResult } from '@shared/cards';
 import { StoreLockedError } from '@shared/storeLocked';
-import { matchLeadingVerb } from '../text';
+import { matchLeadingVerb, readsExactly } from '../text';
 import { findDuration, formatClock, formatDuration, formatRemaining } from '../timeparse';
 import type { RunContext, TimerRecord } from '../types';
 import { capitalize, count, statusCard, timerCard } from './shared';
@@ -78,7 +78,7 @@ export type Target =
   | { kind: 'duration'; ms: number }
   | { kind: 'clock'; minuteOfDay: number };
 
-export type ManageIntent = { action: 'list' } | { action: 'cancel'; target: Target };
+export type ManageIntent = { action: 'list' } | { action: 'cancel'; target: Target; ask?: true };
 
 const CANCEL_VERBS: readonly string[] = [
   'cancel',
@@ -256,7 +256,13 @@ export function parseManage(
   if (!tokens.some((token) => isNoun(spec, token))) return null;
 
   const cancel = matchLeadingVerb(text, cancelVerbs);
-  if (cancel !== null) return parseCancel(cancel.rest.split(' ').filter(Boolean), spec);
+  if (cancel !== null) {
+    const intent = parseCancel(cancel.rest.split(' ').filter(Boolean), spec);
+    // Said aloud, cancelling them all asks first.
+    return readsExactly() && intent?.action === 'cancel' && intent.target.kind === 'all'
+      ? { ...intent, ask: true }
+      : intent;
+  }
 
   if (matchLeadingVerb(text, LIST_VERBS) !== null) return { action: 'list' };
   if (tokens.every((token) => BARE_WORDS.has(token) || isNoun(spec, token))) {
@@ -336,12 +342,12 @@ function describeMany(
   switch (spec.type) {
     case 'timer': {
       const left = formatDuration(Math.max(0, first.endsAt - ctx.now.getTime()));
-      return `You have ${count(records.length, 'timer')} running. The next one has ${left} left.`;
+      return `You have ${count(records.length, 'timer')} running; the next has ${left} left.`;
     }
     case 'alarm':
-      return `You have ${count(records.length, 'alarm')} set. The next one is ${due}.`;
+      return `You have ${count(records.length, 'alarm')} set; the next is ${due}.`;
     case 'reminder':
-      return `You have ${count(records.length, 'reminder')}. The next one is ${due}: ${first.label}.`;
+      return `You have ${count(records.length, 'reminder')}; the next is ${due}: ${first.label}.`;
   }
 }
 
@@ -415,17 +421,77 @@ function timersInUse(ctx: RunContext, spec: NounSpec, done: number): CommandResu
 }
 
 /** Cancels the records `target` refers to and reports what happened. */
-export function cancelResult(ctx: RunContext, spec: NounSpec, target: Target): CommandResult {
+export function cancelResult(
+  ctx: RunContext,
+  spec: NounSpec,
+  target: Target,
+  ask = false,
+): CommandResult {
   const cancelled: TimerRecord[] = [];
   try {
     // Before anything is said of what is running: a file that cannot be read shows nothing running, so it is asked
     // and not taken from `list`.
     ctx.services.timers.assertReadable?.();
-    return cancelRecords(ctx, spec, target, cancelled);
+    return cancelRecords(ctx, spec, target, cancelled, ask);
   } catch (error) {
     if (error instanceof StoreLockedError) return timersInUse(ctx, spec, cancelled.length);
     throw error;
   }
+}
+
+/**
+ * Every one is to be cancelled, which was said aloud: a button does it. It cancels the records that run now, and none that
+ * is set after the question.
+ */
+function askToCancelAll(
+  ctx: RunContext,
+  spec: NounSpec,
+  running: readonly TimerRecord[],
+): CommandResult {
+  const which = running.length === 1 ? `your ${spec.name}` : `all ${running.length} ${spec.name}s`;
+  const ids = running.map((record) => record.id);
+  let result: CommandResult | undefined;
+  const question = ctx.services.confirm.request({
+    action: 'timers-cancel',
+    title: `Cancel ${which}?`,
+    confirmLabel: running.length === 1 ? 'Yes, cancel it' : 'Yes, cancel all',
+    danger: true,
+    run: () => {
+      result = cancelAsked(ctx, spec, ids);
+      return Promise.resolve();
+    },
+    outcome: () => result?.cards[0],
+  });
+  return { cards: [question], speech: `Cancel ${which}?`, pin: true };
+}
+
+/** Cancels the records that were asked about: one that ended in the meantime is no longer there to cancel. */
+function cancelAsked(ctx: RunContext, spec: NounSpec, ids: readonly string[]): CommandResult {
+  let cancelled = 0;
+  try {
+    ctx.services.timers.assertReadable?.();
+    for (const id of ids) {
+      if (ctx.services.timers.cancel(id)) cancelled += 1;
+    }
+  } catch (error) {
+    if (error instanceof StoreLockedError) return timersInUse(ctx, spec, cancelled);
+    throw error;
+  }
+  return cancelled === 0 ? justFinished(ctx, spec) : cancelledAll(ctx, spec, cancelled);
+}
+
+function justFinished(ctx: RunContext, spec: NounSpec): CommandResult {
+  return {
+    cards: [
+      statusCard(ctx, {
+        tone: 'neutral',
+        icon: ICONS[spec.type],
+        title: `That ${spec.name} just finished`,
+      }),
+    ],
+    speech: `That ${spec.name} just finished.`,
+    autoCloseMs: 2500,
+  };
 }
 
 function cancelRecords(
@@ -433,6 +499,7 @@ function cancelRecords(
   spec: NounSpec,
   target: Target,
   cancelled: TimerRecord[],
+  ask: boolean,
 ): CommandResult {
   const running = ctx.services.timers.list().filter((record) => record.type === spec.type);
   if (running.length === 0) {
@@ -449,6 +516,7 @@ function cancelRecords(
       autoCloseMs: 2500,
     };
   }
+  if (ask && target.kind === 'all') return askToCancelAll(ctx, spec, running);
 
   const selected = selectRecords(running, target);
   if (selected.length === 0) {
@@ -471,19 +539,7 @@ function cancelRecords(
     if (ctx.services.timers.cancel(record.id)) cancelled.push(record);
   }
   const only = cancelled[0];
-  if (only === undefined) {
-    return {
-      cards: [
-        statusCard(ctx, {
-          tone: 'neutral',
-          icon: ICONS[spec.type],
-          title: `That ${spec.name} just finished`,
-        }),
-      ],
-      speech: `That ${spec.name} just finished.`,
-      autoCloseMs: 2500,
-    };
-  }
+  if (only === undefined) return justFinished(ctx, spec);
   if (target.kind !== 'all') {
     return {
       cards: [timerCard(ctx, only, 'cancelled')],
@@ -491,21 +547,25 @@ function cancelRecords(
       autoCloseMs: 2500,
     };
   }
+  return cancelledAll(ctx, spec, cancelled.length);
+}
+
+function cancelledAll(ctx: RunContext, spec: NounSpec, cancelled: number): CommandResult {
   return {
     cards: [
       statusCard(ctx, {
         tone: 'success',
         icon: 'check',
         title:
-          cancelled.length === 1
+          cancelled === 1
             ? `Cancelled your ${spec.name}`
-            : `Cancelled ${count(cancelled.length, spec.name)}`,
+            : `Cancelled ${count(cancelled, spec.name)}`,
       }),
     ],
     speech:
-      cancelled.length === 1
+      cancelled === 1
         ? `${capitalize(spec.name)} cancelled`
-        : `All ${count(cancelled.length, spec.name)} cancelled`,
+        : `All ${count(cancelled, spec.name)} cancelled`,
     autoCloseMs: 2500,
   };
 }

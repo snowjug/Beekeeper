@@ -12,6 +12,7 @@ import {
   type ExecFileFn,
   type SpawnDetachedFn,
 } from './exec';
+import { createMediaApi } from './media';
 import { createPowerShellRunner, type ScriptArgs } from './powershell';
 import { createScreenshotApi, type CapturedScreen } from './screenshots';
 import { createShellApi } from './shell';
@@ -113,6 +114,7 @@ export function createSystemApi(options: SystemApiOptions): SystemApiRuntime {
       ...(options.programForFile === undefined ? {} : { programForFile: options.programForFile }),
     }),
     ...createAudioApi(runner),
+    ...createMediaApi({ platform, runner }),
     ...createDisplayApi(runner),
     ...createBatteryApi(runner),
     ...createSystemInfoApi({ host: options.host ?? nodeHost, env, platform, sleep }),

@@ -8,6 +8,7 @@ import {
   type Capability,
 } from '@shared/guardian/actions';
 import {
+  AUTONOMY_LABELS,
   AUTONOMY_LEVELS,
   DECISION_MESSAGES,
   GuardianSchema,
@@ -69,6 +70,12 @@ describe('unknown and forbidden actions', () => {
 });
 
 describe('the autonomy levels', () => {
+  // c-sec 671c664..b53f1a4 F1: the line under the level is the whole rule that the user is shown.
+  it('does not say that the allow list acts only in allowed apps, while a small system step runs without one', () => {
+    expect(run({ kind: 'system.volume' }, { autonomy: 'allow-list' }).verdict).toBe('allow');
+    expect(AUTONOMY_LABELS['allow-list'].description).not.toMatch(/\bonly\b/i);
+  });
+
   type Row = [
     kind: ActionKind,
     autonomy: AutonomyLevel,

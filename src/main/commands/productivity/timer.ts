@@ -1,5 +1,6 @@
 import type { CommandResult } from '@shared/cards';
-import { stripArticles } from '../text';
+import { findNumberSafe } from '../lib/numbers';
+import { readsExactly, stripArticles } from '../text';
 import { findDuration, formatDuration, parseDuration, type DurationMatch } from '../timeparse';
 import {
   defineCommand,
@@ -108,6 +109,16 @@ function parseStart(input: NormalizedInput): StartHit | null {
   }
   if (nounAt < 0) nounAt = searchNoun(tokens, index, verb === null ? 2 : 5);
   if (nounAt < 0) return null;
+  // Heard with no "set" before it, only the length and words like "a" may lead "timer": "sat timer ..." is a near miss of
+  // "set", not a timer called "Sat".
+  if (readsExactly() && verb === null) {
+    const inLength = (at: number): boolean =>
+      before !== null && at >= before.start && at < before.end;
+    const lead = tokens.slice(0, nounAt);
+    if (!lead.every((token, at) => inLength(at) || ARTICLES.has(token) || FILLERS.has(token))) {
+      return null;
+    }
+  }
 
   const duration = before ?? findDuration(tokens, nounAt + 1);
   if (verb === null && duration === null) return null;
@@ -148,6 +159,16 @@ function startSlots(durationMs: number | null, label: string | null): TimerSlots
   return label === null ? { action: 'start', durationMs } : { action: 'start', durationMs, label };
 }
 
+/** The answer to "How long?": "five minutes", "make it five minutes", or a number alone, which means minutes ("five"). */
+function answeredDuration(text: string): number | null {
+  const answer = text.replace(/^make it /, '');
+  const words = answer.split(' ');
+  const number = findNumberSafe(words);
+  return number !== null && number.start === 0 && number.end === words.length && number.value > 0
+    ? number.value * 60_000
+    : parseDuration(answer);
+}
+
 function matchTimer(input: NormalizedInput, ctx: ParseContext): CommandMatch<TimerSlots> | null {
   const { text, tokens } = input;
   if (text === '') return null;
@@ -165,7 +186,7 @@ function matchTimer(input: NormalizedInput, ctx: ParseContext): CommandMatch<Tim
   if (TIME_LEFT_ALONE.test(text)) return { slots: { action: 'list' }, score: 0.7 };
 
   const asked = pendingQuestion(ctx, 'timer', 'timer-duration');
-  const durationMs = asked === null ? null : parseDuration(text);
+  const durationMs = asked === null ? null : answeredDuration(text);
   if (asked !== null && durationMs !== null) {
     const label = typeof asked.label === 'string' ? asked.label : null;
     return { slots: startSlots(durationMs, label), score: 0.6 };
@@ -215,8 +236,7 @@ function startTimer(
           tone: 'warning',
           icon: 'timer',
           title: "That's too long for a timer",
-          detail:
-            'Timers can run for up to 24 hours. For longer waits, try a reminder such as "remind me in 2 days to renew the ticket".',
+          detail: 'For longer waits, set a reminder.',
         }),
       ],
       speech: 'Timers can run for up to 24 hours.',
@@ -248,7 +268,7 @@ export const timerCommand = defineCommand<TimerSlots>({
   match: matchTimer,
   run(slots, ctx) {
     if (slots.action === 'list') return listResult(ctx, TIMER_NOUN);
-    if (slots.action === 'cancel') return cancelResult(ctx, TIMER_NOUN, slots.target);
+    if (slots.action === 'cancel') return cancelResult(ctx, TIMER_NOUN, slots.target, slots.ask);
     return startTimer(slots, ctx);
   },
 });

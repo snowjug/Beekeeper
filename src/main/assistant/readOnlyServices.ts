@@ -38,6 +38,7 @@ export const READ_ONLY_EFFECTS = {
     takeScreenshot: 'changes',
     getVolume: 'looks',
     setVolume: 'changes',
+    controlMedia: 'changes',
     adjustVolume: 'changes',
     setMuted: 'changes',
     restoreVolume: 'changes',
@@ -65,6 +66,7 @@ export const READ_ONLY_EFFECTS = {
   ui: {
     openSettings: 'looks',
     openDashboard: 'looks',
+    closeSettings: 'changes',
     openCircleToSearch: 'looks',
     startCapture: 'looks',
     openCaptureStudio: 'changes',
@@ -203,6 +205,7 @@ const HELPERS = {
     power: signalAt(1),
     setDarkMode: signalAt(1),
     setVolume: signalAt(1),
+    controlMedia: signalAt(1),
     adjustVolume: signalAt(1),
     setMuted: signalAt(1),
     restoreVolume: signalAt(1),

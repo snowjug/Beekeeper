@@ -14,7 +14,9 @@ try {
     [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,
     [System.Speech.AudioFormat.AudioChannel]::Mono)
   $synth.SetOutputToWaveFile($Out, $format)
-  $escaped = [System.Security.SecurityElement]::Escape($Text)
+  # A "|" is a pause long enough for what comes before and after it to be two utterances.
+  $parts = $Text -split '\|' | ForEach-Object { [System.Security.SecurityElement]::Escape($_.Trim()) }
+  $escaped = $parts -join "<break time='1800ms'/>"
   $synth.SpeakSsml("<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><break time='${LeadMs}ms'/>$escaped</speak>")
 } finally {
   $synth.Dispose()

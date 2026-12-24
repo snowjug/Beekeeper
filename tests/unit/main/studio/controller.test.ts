@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CaptureNotChecked, NOT_CHECKED_MESSAGE } from '@main/capture/notChecked';
 import { CaptureStore } from '@main/capture/store';
-import { StudioController, shortPath } from '@main/studio/controller';
+import { StudioController, shortPath, type StudioControllerDeps } from '@main/studio/controller';
 import { saveFolders, writeNewScreenshot } from '@main/studio/files';
+import type { ScrollCapture, ScrollOutcome } from '@main/studio/scroll/service';
 import type { StudioSettings } from '@main/studio/session';
 import { loggedText } from '../commands/helpers';
 import {
@@ -20,14 +21,23 @@ const SHOT = makePng(1920, 1080);
 const NOW = new Date(2026, 10, 11, 13, 45, 12);
 const FILE = `${PICTURES}\\Beekeeper 2026-11-11 13.45.12.png`;
 
-function setup(settings: StudioSettings = studioSettings()) {
+function setup(
+  settings: StudioSettings = studioSettings(),
+  scrollCapture?: StudioControllerDeps['scrollCapture'],
+) {
   const state = { settings };
   const windows = createFakeWindows();
   const platform = createFakePlatform();
   const fs = createMemoryFs();
   const captures = new CaptureStore();
   const logger = createLogger();
-  const captureScreen = vi.fn(() => Promise.resolve({ png: SHOT, width: 1920, height: 1080 }));
+  const captureScreen = vi.fn(() =>
+    Promise.resolve<{ png: Buffer; width: number; height: number; display?: number }>({
+      png: SHOT,
+      width: 1920,
+      height: 1080,
+    }),
+  );
   let counter = 0;
   const controller = new StudioController({
     windows,
@@ -39,6 +49,7 @@ function setup(settings: StudioSettings = studioSettings()) {
     saveNew: (png) =>
       writeNewScreenshot(fs, saveFolders(state.settings.capture.saveFolder, PICTURES), png, NOW),
     logger,
+    ...(scrollCapture ? { scrollCapture } : {}),
     newId: () => `session-${(counter += 1)}`,
     now: () => NOW.getTime(),
     idleDestroyMs: 10_000,
@@ -86,6 +97,7 @@ describe('capture', () => {
       theme: 'light',
       accent: '#ffb300',
       appearanceSeq: 1,
+      scrollable: false,
     });
     expect(captures.get('session-1')).toEqual({ data: SHOT, mime: 'image/png' });
     expect(controller.describeCurrent()).toEqual(session);
@@ -707,6 +719,208 @@ describe('opening a saved file', () => {
     fs.files.set(PATH.toLowerCase(), Buffer.from('not a png at all, just text'));
     await controller.openFile({ path: PATH, width: 10, height: 10 });
     expect(platform.notices[0]?.body).toBe('That screenshot could not be read.');
+  });
+});
+
+describe('scroll capture', () => {
+  const LONG = makePng(1920, 5000);
+  const long: Extract<ScrollOutcome, { status: 'ok' }> = {
+    status: 'ok',
+    png: LONG,
+    width: 1920,
+    height: 5000,
+    end: 'end',
+  };
+
+  /** A scroll capture that runs until it is told how it went, or until it is aborted. */
+  function pending() {
+    const call = {
+      signal: undefined as AbortSignal | undefined,
+      finish: (_outcome: ScrollOutcome): void => undefined,
+    };
+    const run = vi.fn((_display: unknown, signal: AbortSignal, _target: unknown) => {
+      call.signal = signal;
+      return new Promise<ScrollOutcome>((resolve) => {
+        call.finish = resolve;
+        signal.addEventListener('abort', () => resolve(long), { once: true });
+      });
+    });
+    return { call, run };
+  }
+
+  /** The window under the picture, as it was told then. */
+  const under7 = { id: '7', pid: 7, app: 'notepad.exe' };
+  const scrolls = (run: ScrollCapture['run']): ScrollCapture => ({
+    under: () => Promise.resolve(under7),
+    run,
+  });
+
+  async function open(controller: StudioController): Promise<void> {
+    await controller.capture('hotkey');
+    await vi.advanceTimersByTimeAsync(10);
+  }
+
+  it('takes the picture and the window under it from one display', async () => {
+    const under = vi.fn<ScrollCapture['under']>(() => Promise.resolve(under7));
+    const { controller, captureScreen } = setup(studioSettings(), { under, run: vi.fn() });
+    await open(controller);
+    expect(captureScreen).toHaveBeenCalledWith(DISPLAY.id);
+    expect(under).toHaveBeenCalledWith(DISPLAY);
+  });
+
+  it('offers no scrolling for a picture that turned out to be of another display', async () => {
+    const { controller, windows, captureScreen } = setup(studioSettings(), scrolls(vi.fn()));
+    captureScreen.mockResolvedValueOnce({ png: SHOT, width: 1920, height: 1080, display: 2 });
+    await open(controller);
+    expect(windows.sessions[0]).toMatchObject({ scrollable: false });
+  });
+
+  it('finds the window of a saved screenshot on the display that it was taken of', async () => {
+    const under = vi.fn<ScrollCapture['under']>(() => Promise.resolve(under7));
+    const { controller, platform, fs } = setup(studioSettings(), { under, run: vi.fn() });
+    // The pointer is back on the first display by the time the file is read.
+    const second = { ...DISPLAY, id: 2 };
+    platform.displayList = [DISPLAY, second];
+    fs.files.set('c:\\shots\\taken.png', SHOT);
+    await controller.openFile({
+      path: 'C:\\shots\\taken.png',
+      width: 1920,
+      height: 1080,
+      display: 2,
+    });
+    expect(under).toHaveBeenCalledWith(second);
+  });
+
+  it('offers no scrolling for a saved screenshot of a display that is gone', async () => {
+    const { controller, windows, fs } = setup(studioSettings(), scrolls(vi.fn()));
+    fs.files.set('c:\\shots\\taken.png', SHOT);
+    await controller.openFile({
+      path: 'C:\\shots\\taken.png',
+      width: 1920,
+      height: 1080,
+      display: 2,
+    });
+    expect(windows.sessions[0]).toMatchObject({ scrollable: false });
+  });
+
+  it('is offered for a picture of the screen, not for one from memory', async () => {
+    const { controller, windows } = setup(studioSettings(), scrolls(vi.fn()));
+    await open(controller);
+    await controller.openImage(makePng(300, 200), { width: 300, height: 200 });
+    expect(windows.sessions.map((session) => session.scrollable)).toEqual([true, false]);
+    await expect(controller.scrollCapture('session-2')).resolves.toEqual({ ok: false });
+  });
+
+  it('is offered only where a window is under the picture, also one of a file', async () => {
+    const under = vi.fn<ScrollCapture['under']>(() => Promise.resolve(null));
+    const run = vi.fn<ScrollCapture['run']>();
+    const { controller, windows, fs } = setup(studioSettings(), { under, run });
+    await open(controller);
+    under.mockResolvedValueOnce({ id: '3', pid: 3, app: 'notepad.exe' });
+    fs.files.set('c:\\shots\\taken.png', SHOT);
+    await controller.openFile({ path: 'C:\\shots\\taken.png', width: 1920, height: 1080 });
+    expect(windows.sessions.map((session) => session.scrollable)).toEqual([false, true]);
+    expect(under).toHaveBeenCalledTimes(2);
+    await expect(controller.scrollCapture('session-1')).rejects.toThrow('no longer open');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('scrolls with the preview out of the way and opens the long picture, saved and copied', async () => {
+    const { call, run } = pending();
+    const { controller, windows, platform, captures, fs } = setup(
+      studioSettings({ autoCopy: true }),
+      scrolls(run),
+    );
+    await open(controller);
+    const scrolling = controller.scrollCapture('session-1');
+    // At once, so that an emergency stop right after the request reaches it.
+    expect(run).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(windows.window?.visible).toBe(false);
+    // The window that the picture shows on top, and no other.
+    expect(run).toHaveBeenCalledWith(DISPLAY, expect.any(AbortSignal), under7);
+    call.finish(long);
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(scrolling).resolves.toEqual({ ok: true });
+    expect(windows.sessions[1]).toMatchObject({ id: 'session-2', height: 5000, scrollable: false });
+    expect(captures.get('session-1')).toBeUndefined();
+    expect(captures.get('session-2')?.data).toEqual(LONG);
+    expect([...fs.files.values()]).toContainEqual(LONG);
+    expect(platform.writeClipboardImage).toHaveBeenLastCalledWith(LONG);
+    expect(windows.window?.visible).toBe(true);
+  });
+
+  it('brings the picture back and says why when nothing was taken', async () => {
+    for (const [status, message] of [
+      ['nothing', 'Nothing to scroll'],
+      ['not-allowed', 'Not allowed here'],
+      ['unavailable', 'Could not scroll'],
+    ] as const) {
+      const run = vi.fn(() => Promise.resolve<ScrollOutcome>({ status }));
+      const { controller, windows } = setup(
+        studioSettings({ dismissAfterSeconds: 5 }),
+        scrolls(run),
+      );
+      await open(controller);
+      const scrolling = controller.scrollCapture('session-1');
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(scrolling).resolves.toEqual({ ok: false, message });
+      expect(windows.window?.visible).toBe(true);
+      expect(windows.sessions).toHaveLength(1);
+      expect(controller.require('session-1').id).toBe('session-1');
+      // The preview closes by itself again, as before the scrolling.
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(windows.cancels).toEqual(['api']);
+    }
+  });
+
+  it('says that the long picture is not the whole page where something else ended it', async () => {
+    for (const [end, result] of [
+      ['lost', { ok: true, message: 'Not the whole page' }],
+      ['covered', { ok: true, message: 'Not the whole page' }],
+      ['refused', { ok: true, message: 'Not the whole page' }],
+      ['limit', { ok: true, message: 'Not the whole page' }],
+      ['mouse', { ok: true }],
+      ['stopped', { ok: true }],
+    ] as const) {
+      const { call, run } = pending();
+      const { controller, windows } = setup(studioSettings(), scrolls(run));
+      await open(controller);
+      const scrolling = controller.scrollCapture('session-1');
+      await vi.advanceTimersByTimeAsync(100);
+      call.finish({ ...long, status: 'ok', end });
+      await vi.advanceTimersByTimeAsync(10);
+      await expect(scrolling).resolves.toEqual(result);
+      expect(windows.sessions[1]).toMatchObject({ height: 5000 });
+    }
+  });
+
+  it('keeps what it has when the screenshot key is pressed again', async () => {
+    const { call, run } = pending();
+    const { controller, windows, captureScreen } = setup(studioSettings(), scrolls(run));
+    await open(controller);
+    const scrolling = controller.scrollCapture('session-1');
+    await vi.advanceTimersByTimeAsync(100);
+    await controller.capture('hotkey');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(call.signal?.aborted).toBe(true);
+    await expect(scrolling).resolves.toEqual({ ok: true });
+    expect(captureScreen).toHaveBeenCalledOnce();
+    expect(windows.sessions[1]).toMatchObject({ height: 5000 });
+  });
+
+  it('is aborted, and what it brings dropped, when the Studio closes', async () => {
+    const { call, run } = pending();
+    const { controller, windows, platform } = setup(studioSettings(), scrolls(run));
+    await open(controller);
+    const scrolling = controller.scrollCapture('session-1');
+    await vi.advanceTimersByTimeAsync(100);
+    platform.emitDisplayChange();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(call.signal?.aborted).toBe(true);
+    await expect(scrolling).resolves.toEqual({ ok: false });
+    expect(windows.sessions).toHaveLength(1);
+    expect(windows.window?.visible).toBe(false);
   });
 });
 

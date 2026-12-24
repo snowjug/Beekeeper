@@ -1,5 +1,5 @@
 import type { CardAction, CardIcon, CardTone, StatusCard, TimerCard } from '@shared/cards';
-import { levenshtein, matchLeadingVerb } from '../text';
+import { levenshtein, matchLeadingVerb, readsExactly } from '../text';
 import {
   findClockTime,
   findDuration,
@@ -10,7 +10,7 @@ import {
 import type { ParseContext, RunContext, TimerRecord } from '../types';
 
 /** A question the user was asked stays answerable for this long. */
-const FOLLOW_UP_WINDOW_MS = 2 * 60 * 1000;
+export const FOLLOW_UP_WINDOW_MS = 2 * 60 * 1000;
 
 export interface StatusOptions {
   tone: CardTone;
@@ -88,8 +88,15 @@ export function restoreCase(raw: string, phrase: string): string {
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/\s+/g, ' ');
   const lower = flat.toLowerCase();
-  const index = lower.length === flat.length ? lower.indexOf(phrase) : -1;
-  return index === -1 ? phrase : flat.slice(index, index + phrase.length);
+  if (lower.length !== flat.length) return phrase;
+  const index = lower.indexOf(phrase);
+  if (index !== -1) return flat.slice(index, index + phrase.length);
+  // "youtube" is also how "you tube" is read (`normalizeInput`): what was written is then two words.
+  if (!phrase.includes('youtube')) return phrase;
+  const written = new RegExp(
+    phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('youtube', 'you ?tube'),
+  ).exec(lower);
+  return written === null ? phrase : flat.slice(written.index, written.index + written[0].length);
 }
 
 /**
@@ -111,6 +118,8 @@ export function pendingQuestion(
 export function matchSetVerb(text: string, verbs: readonly string[]): { exact: boolean } | null {
   const hit = matchLeadingVerb(text, verbs);
   if (hit !== null) return { exact: hit.exact };
+  // Heard words are never read as a slip: "sat a timer" is not "set a timer".
+  if (readsExactly()) return null;
   const first = text.split(' ', 1)[0] ?? '';
   const slip =
     first.length >= 3 &&
@@ -136,10 +145,10 @@ function range(start: number, end: number): number[] {
  * "in 10 minutes", "after an hour", "10 minutes from now", "10 minutes later", or "for 10 minutes"
  * as the first words. A duration without such a cue is part of the sentence, not a time.
  */
-function findRelativeTime(tokens: readonly string[]): RelativeTime | null {
+function findRelativeTime(tokens: readonly string[], subjects: boolean): RelativeTime | null {
   let from = 0;
   for (;;) {
-    const found = findDuration(tokens, from);
+    const found = findDuration(tokens, from, subjects);
     if (found === null) return null;
     const before = tokens[found.start - 1] ?? '';
     const cued = RELATIVE_MARKERS.has(before) || (before === 'for' && found.start === 1);
@@ -175,7 +184,7 @@ export function findScheduleTime(
   now: Date,
   options?: ClockTimeOptions,
 ): ScheduleTime | null {
-  const relative = findRelativeTime(tokens);
+  const relative = findRelativeTime(tokens, options?.subjects === true);
   const clock = findClockTime(tokens, now, options);
   const relativeStart = relative === null ? Infinity : Math.min(...relative.consumed);
   const clockStart = clock === null ? Infinity : Math.min(...clock.consumed);
@@ -204,12 +213,14 @@ export function findAnsweredTime(
   day?: string,
   options?: ClockTimeOptions,
 ): number | null {
-  const tokens = day === undefined ? input.tokens : [...input.tokens, day];
+  // "make it seven"
+  const said = input.text.startsWith('make it ') ? input.tokens.slice(2) : input.tokens;
+  const tokens = day === undefined ? said : [...said, day];
   const found =
     findScheduleTime(tokens, now, options) ??
-    (input.tokens.length === 1 ? findScheduleTime(['at', ...tokens], now, options) : null);
+    (said.length === 1 ? findScheduleTime(['at', ...tokens], now, options) : null);
   if (found !== null) return found.at;
-  const ms = parseDuration(input.text);
+  const ms = parseDuration(said.join(' '));
   return ms !== null && ms > 0 ? now.getTime() + ms : null;
 }
 

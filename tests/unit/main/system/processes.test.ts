@@ -131,6 +131,25 @@ describe('matchProcesses', () => {
     expect(pids(query)).toEqual(expected);
   });
 
+  it('never closes Explorer for a folder or a place, which would close every folder that is open', () => {
+    const open = [win('explorer', 'Downloads', 900), win('explorer', 'Documents', 900)];
+    for (const query of [
+      'downloads folder',
+      'downloads',
+      'documents',
+      'my documents',
+      'downlods folder',
+      'music',
+      'videos',
+    ]) {
+      const windows = [...open, win('explorer', 'Music', 900), win('explorer', 'Videos', 900)];
+      const result = matchProcesses(query, windows, SELF);
+      expect(result.matches, query).toEqual([]);
+      expect(result.protectedName, query).toBe('explorer');
+    }
+    expect(matchProcesses('file explorer', open, SELF).matches.map((m) => m.pid)).toEqual([900]);
+  });
+
   it('matches by the application name at the end of the window title', () => {
     const result = matchProcesses('foo editor', [win('foo', 'readme.md - Foo Editor', 5)], SELF);
     expect(result.matches.map((match) => match.pid)).toEqual([5]);

@@ -10,15 +10,16 @@ import {
   styleText,
 } from '@main/ai/prompt';
 
-/** What Beekeeper has always told a model: a user who sets nothing must keep getting exactly this. */
+/** What Beekeeper tells a model when the user sets nothing: the answers are one short sentence, as the owner asked. */
 const ORIGINAL_SYSTEM_PROMPT =
-  'You are Beekeeper, a concise voice-first desktop assistant for Windows. Answer directly in a ' +
-  'few sentences or a short list. Use light Markdown only when it helps. The reply may be read ' +
-  'aloud, so avoid long URLs and avoid code unless asked.';
+  'You are Beekeeper, a concise voice-first desktop assistant for Windows. Answer in one short ' +
+  'sentence unless the user asks for more. Use light Markdown only when it helps. The reply may ' +
+  'be read aloud, so avoid long URLs and avoid code unless asked.';
 
 const ORIGINAL_VISION_PROMPT =
   'You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, ' +
-  'answer their question if they asked one, and quote exact text when that is useful. Be concise.';
+  'answer their question if they asked one, and quote exact text when that is useful. Answer in one ' +
+  'or two short sentences.';
 
 const TURNS = [
   { id: '1', at: 1, text: "what's the weather", commandId: 'weather' },
@@ -73,6 +74,39 @@ describe('the earlier requests of a conversation', () => {
 
   it('leave out a turn without words', () => {
     expect(earlierRequests([{ id: '1', at: 1, text: '   ', commandId: null }])).toBe('');
+  });
+
+  it('leave out requests that keep to this PC', () => {
+    const turns = [
+      'read \\users\\me\\documents\\tax.pdf',
+      'read \\id_rsa',
+      'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 2, in main for row in d: # what is the price on drive d TypeError: x',
+      "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt? what did I write in my notes about acquisition.csv'",
+      'read the file at C:\\ProgramData\\Acme\\payroll.txt',
+      'read /a/id_rsa',
+    ].map((text, at) => ({ id: String(at), at, text, commandId: null }));
+    expect(earlierRequests(turns)).toBe('');
+  });
+
+  it('leave out what a reminder, an alarm or a timer that is given a name is to say', () => {
+    const turns = [
+      { commandId: 'reminder', text: 'remind me the code is 48291' },
+      { commandId: 'alarm', text: 'set an alarm for 7 for the pills' },
+      {
+        commandId: 'timer',
+        text: 'start a 10 minute blood test timer',
+        slots: { action: 'start', durationMs: 600_000, label: 'Blood test' },
+      },
+      // Brought back after a restart: no slots, so the words say whether it has a name.
+      { commandId: 'timer', text: 'set a timer called call the lawyer' },
+      { commandId: 'timer', text: 'set a 5 minute timer for my results' },
+      { commandId: 'timer', text: 'set a timer for 10 minutes' },
+      { commandId: 'timer', text: 'timer for half an hour' },
+      { commandId: 'timer', text: 'timer for another twenty minutes' },
+    ].map((turn, at) => ({ id: String(at), at, ...turn }));
+    expect(earlierRequests(turns)).toBe(
+      'Earlier requests from the user in this conversation (oldest first):\n- set a timer for 10 minutes\n- timer for half an hour\n- timer for another twenty minutes',
+    );
   });
 });
 

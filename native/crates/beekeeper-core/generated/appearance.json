@@ -1,0 +1,18 @@
+{
+  "accents": {
+    "honey": "#ffb300",
+    "coral": "#ff5a5f",
+    "violet": "#7c4dff",
+    "cyan": "#00bcd4",
+    "blue": "#3b82f6",
+    "green": "#2ea96b",
+    "pink": "#f0509c",
+    "graphite": "#8a94a6"
+  },
+  "assistant": {
+    "width": 720,
+    "padding": 36,
+    "maxHeight": 780,
+    "bottomMargin": 20
+  }
+}

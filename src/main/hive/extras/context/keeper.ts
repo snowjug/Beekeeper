@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { ConversationTurn, HistoryEntry } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { holdsSecret } from '@shared/guardian/secret';
-import { OWN_LOOKUPS } from '../../../ai/prompt';
+import { keptFromModels } from '../../../ai/prompt';
 import {
   CONTEXT_FILE_VERSION,
   CONTEXT_KEEP_MS,
@@ -44,11 +44,14 @@ function weatherOf(turn: ConversationTurn): WeatherCue | null {
 function toKept(turn: ConversationTurn): KeptTurn | null {
   if (turn.keep !== true || turn.historyId === undefined) return null;
   const weather = turn.commandId === 'weather' ? weatherOf(turn) : null;
+  // Judged here, while the slots are there; a turn brought back without its words was judged before.
+  const local = turn.text === '' || keptFromModels(turn);
   const read = KeptTurnSchema.safeParse({
     id: turn.historyId,
     at: turn.at,
     commandId: turn.commandId,
     ...(weather === null ? {} : { weather }),
+    ...(local || turn.commandId === 'timer' ? { local } : {}),
   });
   return read.success ? read.data : null;
 }
@@ -69,9 +72,14 @@ function toTurn(kept: KeptTurn, row: HistoryEntry): ConversationTurn {
   return {
     id: `restored-${kept.id}`,
     at: kept.at,
-    // Words that look like a secret are left out of what a model is given, and so are those of a lookup of the user's own things that comes back without its command (which would keep them out).
+    // Words that look like a secret are left out of what a model is given, and so are those kept from models that come back without their command (which would keep them out).
     text:
-      holdsSecret(row.text) || (cue === null && OWN_LOOKUPS.has(row.commandId ?? ''))
+      holdsSecret(row.text) ||
+      (cue === null &&
+        (kept.local === true ||
+          // A timer's name may be in its words: they are given only when it was judged to have none, which an older build never did.
+          (row.commandId === 'timer' && kept.local !== false) ||
+          keptFromModels({ commandId: row.commandId, text: row.text })))
         ? ''
         : row.text,
     commandId: cue,

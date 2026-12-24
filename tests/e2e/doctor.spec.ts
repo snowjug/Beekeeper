@@ -293,8 +293,10 @@ test.describe('the PC doctor page', () => {
     } finally {
       await launched.close();
       model.close();
-      // The report is the test's own: nothing else in the folder is touched.
-      if (written !== undefined) rmSync(written, { force: true });
+      // The report is the test's own: nothing else in the folder is touched. Antivirus may hold a new file for a moment,
+      // and Node retries only with `recursive`.
+      if (written !== undefined)
+        rmSync(written, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       rmSync(home, { recursive: true, force: true });
     }
   });
@@ -346,6 +348,7 @@ test.describe('the PC doctor page', () => {
       expect(await ask()).toContain('Read-only mode is on');
       await setGuardian(launched.app, { readOnly: false });
 
+      await page.getByRole('button', { name: 'More' }).click();
       await page.getByRole('button', { name: 'Start a private session' }).click();
       await expect(page.getByRole('button', { name: 'End the private session' })).toBeVisible();
       expect(await ask()).toContain('In a private session nothing is saved');

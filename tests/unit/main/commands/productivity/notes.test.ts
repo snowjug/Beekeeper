@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { NotesCard, StatusCard } from '@shared/cards';
+import type { ConfirmCard, NotesCard, StatusCard } from '@shared/cards';
 import { StoreLockedError } from '@shared/storeLocked';
 import { notesCommand } from '@main/commands/productivity/notes';
-import { normalizeInput } from '@main/commands/text';
+import { normalizeInput, readExactly } from '@main/commands/text';
+import { createConfirmationService } from '@main/services/confirmation';
 import { MAX_NOTE_LENGTH } from '@main/services/notes';
 import { NOW, createHarness, execute, turnAfter, type Harness } from './fakes';
 
@@ -37,7 +38,12 @@ describe('adding notes', () => {
   it('keeps the capitals the user typed', async () => {
     const h = createHarness();
     await execute(h, notesCommand, 'Take a note: Call Dr. Smith about the Q3 numbers');
-    expect(h.notes.list().notes[0]?.text).toBe('Call Dr. Smith about the Q3 numbers');
+    // Read as "youtube" by the commands, and kept as it was written.
+    await execute(h, notesCommand, 'take a note Send the You Tube link to Bob at Acme');
+    expect(h.notes.list().notes.map((note) => note.text)).toEqual([
+      'Send the You Tube link to Bob at Acme',
+      'Call Dr. Smith about the Q3 numbers',
+    ]);
   });
 
   it('asks what to write and takes the next message as the note', async () => {
@@ -116,7 +122,7 @@ describe('listing and searching notes', () => {
     ]);
     expect(card.query).toBeUndefined();
     expect(card.copyText).toBe('- pick up parcel\n- call the dentist\n- buy milk');
-    expect(result.speech).toBe('You have 3 notes. The latest says: pick up parcel');
+    expect(result.speech).toBe('You have 3 notes; the latest says: pick up parcel');
     expect(result.pin).toBe(true);
   });
 
@@ -129,7 +135,7 @@ describe('listing and searching notes', () => {
 
     seed(h, `${'long '.repeat(60)}end`);
     const speech = (await execute(h, notesCommand, 'list my notes')).speech ?? '';
-    expect(speech.startsWith('You have 2 notes. The latest says: long long')).toBe(true);
+    expect(speech.startsWith('You have 2 notes; the latest says: long long')).toBe(true);
     expect(speech.endsWith('…')).toBe(true);
     expect(speech.length).toBeLessThan(200);
   });
@@ -231,6 +237,46 @@ describe('deleting notes', () => {
     if (undo?.type !== 'command') throw new Error('expected a command action');
     await execute(h, notesCommand, undo.text);
     expect(h.notes.list().notes.map((note) => note.text)).toEqual(['call the dentist', 'buy milk']);
+  });
+
+  it('asks before it deletes when it was said aloud, and its button deletes that note only, once', async () => {
+    const h = createHarness();
+    const confirmations = createConfirmationService(h.clock);
+    h.services.confirm = confirmations;
+    seed(h, 'buy milk', 'call the dentist');
+    const result = await readExactly(true, () => execute(h, notesCommand, 'delete my last note'));
+    expect(h.notes.list().total).toBe(2);
+    expect(result.cards[0]).toMatchObject({
+      kind: 'confirm',
+      action: 'note-delete',
+      title: 'Delete your last note?',
+      detail: 'call the dentist',
+      confirmLabel: 'Delete',
+    });
+    expect(result.pin).toBe(true);
+
+    const { confirmId } = result.cards[0] as ConfirmCard;
+    await expect(confirmations.confirm(confirmId)).resolves.toMatchObject({
+      status: 'executed',
+      card: { title: 'Deleted your last note' },
+    });
+    await confirmations.confirm(confirmId);
+    expect(h.notes.list().notes.map((note) => note.text)).toEqual(['buy milk']);
+  });
+
+  it('deletes nothing when a newer note was saved after the question', async () => {
+    const h = createHarness();
+    const confirmations = createConfirmationService(h.clock);
+    h.services.confirm = confirmations;
+    seed(h, 'call the dentist');
+    const result = await readExactly(true, () => execute(h, notesCommand, 'delete my last note'));
+    seed(h, 'buy milk');
+    const { confirmId } = result.cards[0] as ConfirmCard;
+    await expect(confirmations.confirm(confirmId)).resolves.toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('nothing was deleted') as string,
+    });
+    expect(h.notes.list().total).toBe(2);
   });
 
   it('offers no undo for very long notes', async () => {

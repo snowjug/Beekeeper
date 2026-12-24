@@ -1,7 +1,6 @@
 import type { CommandResult, SearchCard, StatusCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
-import { keepsWords } from './lib/thisPc';
-import { normalizeInput } from './text';
+import { keepsSaid } from './lib/thisPc';
 import type { RunContext } from './types';
 
 const SEARCH_URL = 'https://www.bing.com/search?q=';
@@ -27,26 +26,55 @@ function statusResult(
   return { cards: [card], speech: `${title}. ${detail}` };
 }
 
+const searchUrl = (query: string): string => `${SEARCH_URL}${encodeURIComponent(query)}`;
+
 /**
- * The non-AI branch of the fallback (spec 4.4 item 29): anything no command understood is
+ * A spoken request that no command understood, when no model can answer it: the words that were heard, with a button that
+ * searches for them (`search`: whether a search is let). Nothing opens by itself: a television or a talk that woke Beekeeper
+ * must not open a browser.
+ */
+export function heardFallback(query: string, ctx: RunContext, search = true): CommandResult {
+  const text = query.trim().replace(/\s+/g, ' ').slice(0, MAX_QUERY_LENGTH);
+  if (text.length === 0 || keepsSaid(query)) {
+    return webSearchRefusal(text, ctx);
+  }
+  const card: StatusCard = {
+    kind: 'status',
+    id: ctx.newId(),
+    createdAt: ctx.now.getTime(),
+    tone: 'neutral',
+    icon: 'search',
+    title: `“${text}”`,
+    ...(search ? { actions: [{ type: 'url', label: 'Search', url: searchUrl(text) }] } : {}),
+  };
+  return { cards: [card] };
+}
+
+/** Why nothing of these words is searched: there are none, or they are about the user's own things. */
+function webSearchRefusal(text: string, ctx: RunContext): CommandResult {
+  if (text.length === 0) {
+    return statusResult(ctx, 'warning', "I didn't catch that", 'Try saying or typing it again.');
+  }
+  return statusResult(
+    ctx,
+    'warning',
+    'That asks about your own PC',
+    'I did not send it to the web or to a model. Say “search everything for …” to look on this PC.',
+  );
+}
+
+/**
+ * The non-AI branch of the fallback (spec 4.4 item 29): anything typed that no command understood is
  * searched on the web in the default browser.
  */
 export async function webSearchFallback(query: string, ctx: RunContext): Promise<CommandResult> {
   const text = query.trim().replace(/\s+/g, ' ').slice(0, MAX_QUERY_LENGTH);
-  if (text.length === 0) {
-    return statusResult(ctx, 'warning', "I didn't catch that", 'Try saying or typing it again.');
-  }
   // A search of the user's own things is never the web's, whatever no command took of it.
-  if (keepsWords(normalizeInput(query).text)) {
-    return statusResult(
-      ctx,
-      'warning',
-      'That asks about your own PC',
-      'I did not send it to the web or to a model. Say “search everything for …” to look on this PC.',
-    );
+  if (text.length === 0 || keepsSaid(query)) {
+    return webSearchRefusal(text, ctx);
   }
 
-  const url = `${SEARCH_URL}${encodeURIComponent(text)}`;
+  const url = searchUrl(text);
   let opened = false;
   try {
     opened = await ctx.services.ui.openExternal(url);

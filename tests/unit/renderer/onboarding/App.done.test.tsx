@@ -70,12 +70,12 @@ describe('done screen', () => {
     await heading(/all set/i);
 
     const summary = screen.getByRole('list', { name: 'Setup summary' });
-    expect(within(summary).getByText(/^Skipped — test it any time/)).toBeInTheDocument();
+    expect(within(summary).getAllByText('Skipped')).toHaveLength(1);
     expect(within(summary).getByText('Hindi and English')).toBeInTheDocument();
     expect(
       within(summary).getByText('Downloading… 50% — it keeps going in the background'),
     ).toBeInTheDocument();
-    expect(within(summary).getByText(/^Off — turn it on/)).toBeInTheDocument();
+    expect(within(summary).getByText('Off')).toBeInTheDocument();
     expect(fake.inputsOf('speech:cancelPack')).toHaveLength(0);
 
     act(() =>

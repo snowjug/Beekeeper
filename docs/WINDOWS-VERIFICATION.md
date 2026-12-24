@@ -12,6 +12,9 @@ ID (for example `GU-04`) and what you saw instead.
 Where a check reads a file under `%APPDATA%\Beekeeper`, open it in Notepad (Win+R, paste the path). The audit log is
 plain text, one JSON object per line.
 
+The assistant bar is one pill with the microphone button in it. The voice conversation (speaker), private session (lock),
+History (clock), pin and settings buttons that the steps below name are behind its **More** button (⋮).
+
 ## The automated part: `npm run verify:windows`
 
 On the Windows PC, before the manual checks below, run `npm install` and then `npm run verify:windows` in the project
@@ -98,8 +101,8 @@ the worst. The roadmap asks for this number to be published with the release.
 1. In Settings > AI find **Tasks with several steps**: **Plan tasks** is off, "Most steps in a task" reads
    "24 steps (default)" and "Most time for a task" "10 minutes (default)". Switch **Plan tasks** on. The page does not
    warn about a missing model.
-2. Open the bar and type `open the report, then e-mail it to Priya`. A card headed **Task - Working** appears with
-   "You asked: open the report, then e-mail it to Priya" and a line saying what happens now.
+2. Open the bar and type `open the report, then e-mail it to Priya`. A card headed **Working** appears with your request
+   in quotation marks and a line saying what happens now.
 3. A card "Beekeeper asks permission" asks "Let Beekeeper read files for this task?" and its second line says what
    for: "Look for files named "report"". Press **Allow**.
 4. A card asks to open `Q3 Report.docx` ("Open Q3 Report.docx"): press **Allow**. The document opens in its app.
@@ -107,7 +110,7 @@ the worst. The roadmap asks for this number to be published with the release.
    `priya@example.com` and press **Send** (or Enter).
 6. A card asks to write an e-mail to `priya@example.com`: press **Allow**. Your mail app opens a **draft** addressed to
    Priya with a subject and a short text. **Nothing is sent**: look in the Sent items of your mail app to be sure.
-7. The task card reads **Task - Done** and says in a sentence what was done. **Show steps (3)** lists "Look for files",
+7. The task card reads **Done** and says in a sentence what was done. **Show steps (3)** lists "Look for files",
    "Open Q3 Report.docx" and the e-mail draft, each "Done"; when the task asked for the address (step 5) the question
    is a step of its own, so it reads **Show steps (4)** and the third is "Asked: What is Priya's e-mail address?". The
    Pause, Cancel and Change buttons are gone.
@@ -174,11 +177,11 @@ the worst. The roadmap asks for this number to be published with the release.
 ### DR-08: Pause, resume and cancel ongoing tasks
 
 1. Start the task of DR-03 step 2. While a card asks for permission press **Pause** on the task card: it is headed
-   **Task - Paused** and the status line reads "Pausing after this step..." (or "Paused. Nothing is running.").
+   **Paused** and the status line reads "Pausing after this step..." (or "Paused. Nothing is running.").
 2. Press **Allow** on the card that waits. That step finishes, and then nothing more happens: no new card, no document
    opens. Wait half a minute.
 3. Press **Resume**: the next step starts and asks as before.
-4. Press **Cancel** while a permission card or a question is open: the task is headed **Task - Stopped** ("Stopped.
+4. Press **Cancel** while a permission card or a question is open: the task is headed **Stopped** ("Stopped.
    Nothing more was done."), the open card goes away and nothing else runs.
 5. Start another task (`open Notepad and then open Calculator`) and press Esc at once: the task stops too, and so does
    the bar. Wait half a minute: no window opens after the stop, however slow the PC was to find the apps.
@@ -904,6 +907,41 @@ with Beekeeper.
    cannot tell. Write down how many steps were right.
 4. At a step press Esc twice: the task stops and the box goes away.
 
+## Capture Studio: scroll capture and the edges of the preview
+
+The end-to-end check (`tests/e2e/scroll-capture.spec.ts`) scrolls Edge (a page with a sticky header and a fixed footer) and
+the classic Notepad on a Windows runner and reads the long picture back. These checks are for what a runner does not have:
+the owner's own programs, scaling and screens.
+
+### SC-01: Scroll capture
+
+1. Open a long web page with a header that stays at the top (a news article, a GitHub file). Press `Alt+Shift+S`, then the
+   **Scroll capture** button (the page with an arrow down). The page scrolls by itself, a small "Esc" mark sits at the
+   bottom of the screen (none on Windows 10 before version 2004, which cannot leave it out of pictures), and at the end
+   the long picture opens: every line is there once, the header once at the top, no mark of Beekeeper is in it, and it
+   is saved and copied as your settings say.
+2. Do the same in Notepad or WordPad, File Explorer (a long folder in Details view), Word or a PDF reader, and the Windows
+   Settings app; at 100, 150 and 200 percent scaling. Note any program where it stops early, repeats or skips lines.
+3. Start it again and press Esc halfway, then again and move the mouse across the screen, then again and tap a letter:
+   each stops at once and keeps what it had. Press the screenshot key while it scrolls: the same. Start it with the
+   keyboard (Tab to the button, Enter): it runs to the end.
+4. Try it on a program that is never touched (a password manager, a terminal): it says "Not allowed here" and nothing
+   scrolls. On a window that cannot scroll it says "Nothing to scroll" and the screenshot comes back.
+5. On a page with a large cookie banner or chat pane at the bottom, the banner is once, at the end. A page longer than
+   the capture goes (80 steps or 20,000 pixels) says "Not the whole page" and keeps what it has.
+6. With two monitors of different scaling, take the screenshot on the second one and scroll: the window there scrolls,
+   and the long picture is whole and sharp.
+
+### SC-02: The edges of the preview
+
+1. Take a screenshot and drag an edge, then a corner, of the preview inwards: the rest is dimmed and the picture that
+   Copy and Save give is the bright part. Drag it out again, up to the whole screen: it is the whole screenshot again.
+2. Tab to an edge (it shows a ring) and press the arrow keys, with and without Shift: the edge moves.
+3. Crop it, open **Edit**, choose the crop tool: the crop can be made wider there too, and **Reset** gives the whole screen
+   back.
+4. Blur a line of text, then drag an edge through the blur: nothing of the text can be read. Edit a long scroll capture:
+   it is readable, scrolls, and what you draw lands where you point.
+
 ## The assistant bar: cards and the keyboard
 
 These checks are about how the bar looks and is read on Windows, with the fonts and the scaling of that PC. Do them in the
@@ -914,9 +952,20 @@ break, which ring is kept); only a window can show that it looks right.
 studio`. The card "Which one did you mean?" lists every choice in full: the buttons go under the words when there is no
    room on the line, none is cut off at the edge of the card, and the words keep a column that can be read. Then say `open`
    followed by forty letters with no space: the name breaks into lines instead of running into the button "Search the web".
-2. Where the keyboard is. Open the bar and press Tab through it: every button shows a ring, and so does the field "Ask
-   Beekeeper" (the blinking caret is not the indicator). Open History (the clock button): the search field shows a ring
-   around its box when it has the keyboard.
+2. Where the keyboard is. Open the bar and press Tab through it: every button shows a ring, and while the keyboard is in the
+   field "Ask Beekeeper" the ring is round the pill (the blinking caret is not the indicator). Open History (the clock
+   button, under More): the search field shows a ring around its box when it has the keyboard.
+3. The listening glow. At 100, 150 and 200 percent scaling (Settings > System > Display), press the microphone: one soft
+   light runs round the whole screen, rounded at the corners, with no box, line or gap at any edge, and the screen under
+   its middle is as it was. With two screens it lights only the bar's screen; set a ten-second timer, start listening and
+   move the mouse to the other screen: when the timer brings the bar there, the light goes with it.
+
+## Voice: no unasked wake, no guessed action
+
+1. Turn the wake word on, leave the bar closed, and talk or play a video for 30 minutes without the phrase: the bar never opens. Say "hey bookkeeper" and "they be keeping it": it stays closed. Say "Hey Beekeeper" ten times: write down how many opened it.
+2. Wake it and say nothing: after a few seconds the bar closes by itself, with no card and no browser.
+3. Wake it and say something that is no command and asks nothing (`we went to the market`): a card shows the words that were heard, with a **Search** button. No browser opens by itself. With an AI model set up, `who wrote Hamlet` after the wake word is answered.
+4. Play a playlist of two songs or more in Chrome, and open Notepad and type a few words. Click into Notepad, press the hotkey and say `close this window`: Notepad closes as its close button would (it asks about the words when Notepad is set to ask). Click into Chrome, open the bar again and say `pause` (the music stops), `play` (it goes on) and `next song` (the next one plays), opening the bar for each. Open Notepad again, click into Chrome and say `switch to notepad`: Notepad comes to the front and the bar goes away. With read-only mode on, `close this window` is refused.
 
 ## HiveLive
 
@@ -1019,7 +1068,7 @@ below.
 1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
    shows the host that the sound would go to, or what is missing (no key; for a service in the cloud also keep questions
    on this PC or a monthly limit).
-2. Turn the switch on. In the bar press the speaker button: the bar says `Live: talk any time. Your voice goes to <host>`,
+2. Turn the switch on. In the bar press the speaker button (under More): the bar says `Your voice goes to <host>`,
    the glow and the microphone icon of the tray are on. Ask `what is the capital of France`: you hear the answer while its
    words appear. Write down the time from the end of your question to the first sound (the only latency number the docs
    will carry).
@@ -1049,20 +1098,20 @@ below.
 The button with the speaker beside the microphone in the bar begins a conversation. The tests put fakes in place of the
 microphone and of the voice, so what only a real PC shows is here: whether the microphone hears the voice, and how it feels.
 
-1. Press the speaker button (it says "Start a voice conversation", and is pressed in once the conversation is on). While no
-   microphone is open the field says "In a conversation: press Esc, or the speaker button, to end it", and while the bar listens it
-   says "Listening - say stop to end, or just type". Ask `what time is it`: the answer
+1. Press the speaker button under More (it says "Start a voice conversation"; while the conversation is on the pill shows
+   the button, pressed in). While no microphone is open the field says "Conversation", and while the bar listens it says
+   "Listening". Ask `what time is it`: the answer
    is spoken, and while it is the microphone is closed (the glow and the microphone icon of the tray are gone; with **Interrupt by
    talking** on it stays open over the answer, see LV-02). When it has
    ended they come back and the bar listens for the next request with no press. Write down how long that takes, and whether the
    microphone picks up the voice (a request that you did not make, the tail of the answer, the sound that starts listening). Try
    it with the speakers and with a headset.
 2. Ask `why is the sky blue`: the first sentences of the answer are spoken once it is whole, and not while it is still coming
-   in. Press the orb instead and ask the same: the answer is not spoken (outside a conversation it stays text).
+   in. Press the microphone button instead and ask the same: the answer is not spoken (outside a conversation it stays text).
 3. Ask for code (`write a python function that adds two numbers`): the code is not read out. Ask for a long answer
    (`explain how a car engine works in detail`): the speech stops after about a minute, and the rest is on the screen.
 4. After an answer say nothing for eight seconds: the microphone closes, the bar says "The conversation is over." and the
-   speaker button is not pressed in any more.
+   speaker button is gone from the pill.
 5. Say `stop` while the bar listens, in the eight seconds after an answer: the conversation is over and the bar closes. With
    **Interrupt by talking** off (its default; it is on only if you switched it on in Settings > Voice with the natural voice, LV-02),
    the microphone is closed while an answer is spoken, so a `stop` that you say then is
@@ -1152,7 +1201,7 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     with `thank you`, and then, on another question, with `bye`: both are taken as the answer (they were taken for noise, as the
     ends of a video are, when they were short). Write down whether a word that is said over the noise of a fan is kept too.
 16. A stop said to a question is the stop, and no answer. Let a task ask its question and press **Answer by voice**. Say `stop`:
-    the microphone and the glow go off, the card of the task is headed **Task - Stopped** and the question is no longer on it (it was withdrawn: the task is over, and there is nothing to answer), the bar closes, and the task was not
+    the microphone and the glow go off, the card of the task is headed **Stopped** and the question is no longer on it (it was withdrawn: the task is over, and there is nothing to answer), the bar closes, and the task was not
     told that you answered "stop" (the steps have no line "The user answered"). History has an entry `stop` as a request. Do the
     same with `never mind` and with `cancel`, each on a new question, and with `Hey Beekeeper, stop please`. A stop in Hindi or Hinglish
     is a stop too: on a new question each time say `रुको`, `बस करो`, `चुप हो जाओ`, `रहने दो`, `ruko`, `chup ho jao` and `abhi ruko`, and with a polite or colloquial word beside
@@ -1168,7 +1217,7 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     task is stopped as above.
 18. "Forget that" is a stop and a request of the memory, and a stop wins while a task is under way. With the memory on, say
     `remember that my cat is Mo` and then `what do you remember`: the card lists it. Let a task ask its question, press **Answer by
-    voice** and say `forget that`: the task is stopped as in step 16 (the card is headed **Task - Stopped**), and
+    voice** and say `forget that`: the task is stopped as in step 16 (the card is headed **Stopped**), and
     `what do you remember` still lists "my cat is Mo" (it was not forgotten, and Beekeeper did not ask "Which one?"). Do the same by
     typing `forget that` in the bar while a task runs or waits for you: the task is stopped and the memory is as it was. Then, with
     no task, say `what do you remember` and `forget that`: the memory is forgotten ("Forgotten"). While a task runs,
@@ -1388,17 +1437,17 @@ anything that was learned or decided. **Show suggestions again** (Settings > Mem
 and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
 
 1. In Settings > Memory switch **Learn from how I use Beekeeper** on. The switch **Suggest things based on what Beekeeper learned** is off, and its words say that it names nothing of what was noticed. Say `open micro` (or the first
-   letters of two apps of this PC that begin alike) and press one app four times and another once: **What Beekeeper noticed** lists a suggestion. Open the bar: only the chips are there (the switch is off).
-2. Turn **Suggest things based on what Beekeeper learned** on. Close the bar and open it with the hotkey, and wait a second without typing: the card takes the place of the chips. Its words are "Beekeeper noticed something about
+   letters of two apps of this PC that begin alike) and press one app four times and another once: **What Beekeeper noticed** lists a suggestion. Open the bar: only the pill is there (the switch is off).
+2. Turn **Suggest things based on what Beekeeper learned** on. Close the bar and open it with the hotkey, and wait a second without typing: the card comes above the pill. Its words are "Beekeeper noticed something about
    how you open apps." and "You decide what it does with it, in Settings > Memory." and nothing else (no app, no word, no number). The input keeps the focus. A screen reader says the card once, in its own announcement.
-3. Press Shift+Tab from the input: the buttons of the card are reached in the order **Look at it**, **Not now**, **Not again** (the card is before the input in the order of the page, as the chips are). Type a letter in the
+3. Press Shift+Tab from the input: the buttons of the card are reached in the order **Look at it**, **Not now**, **Not again** (the card is before the input in the order of the page). Type a letter in the
    input: the card goes. Close the bar and open it again the same day: there is no card, whether or not you pressed a button (a card that was drawn counts for that day, and the main process keeps the time of it when it is drawn;
    one that nobody answered may come again on another day, at most three times in a week, until a button is pressed). The same offer is given again only when the card was not drawn (the bar was closed before it was idle).
-4. Press **Not now**. The chips come back. Open the bar again, also the next day: no card (it waits a week). In Settings > Memory under **Suggestions in the bar** the page says when it may come again, and **Show suggestions again** is
+4. Press **Not now**. The card goes. Open the bar again, also the next day: no card (it waits a week). In Settings > Memory under **Suggestions in the bar** the page says when it may come again, and **Show suggestions again** is
    on. Press it: the page says "Suggestions can come again." under its heading, the focus is on the heading, and the button goes off. Open the bar: the card comes.
 5. Press **Look at it**: Settings > Memory opens and the suggestion that was noticed is listed there, still undecided (the card changed nothing). Open the bar again: no card (it waits a week).
 6. Press **Not again** (after **Show suggestions again**): the page says that you said Not again and that Beekeeper does not point things out in the bar any more. Start a task (a request that the Queen takes) and open the bar while it
-   runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
+   runs: no card. Start a private session and open the bar: no card. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
 7. Press **Show suggestions again** and open the bar so that the card shows. With the card showing, start a private session (the lock button of the bar): the card goes at once, and what you press of it before it goes is not kept
    (look at **Suggestions in the bar** after the private session: nothing new is there). End the private session: the card is asked for again and does not come back at once, since it was drawn that day. With a card showing on a
    pinned bar, switch Settings > Guardian > **Read-only mode** on: the card goes at once.
@@ -3011,13 +3060,13 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 
 ### GU-14: Private sessions
 
-1. Open the assistant bar (Ctrl+Shift+Space). The lock button next to the microphone reads "Start a private session"
-   and is not pressed. Ask "what time is it", open History (clock button): the question is listed.
-2. Press the lock button. It stays pressed ("End the private session") and the field now says "Private session:
-   nothing you ask is saved". Open Settings > Guardian > **Private session**: the switch is on too.
+1. Open the assistant bar (Ctrl+Shift+Space). Under **More** the lock button reads "Start a private session" and is not
+   pressed. Ask "what time is it", open History (clock button): the question is listed.
+2. Press the lock button. The pill shows it pressed ("End the private session") and the field now says "Private".
+   Open Settings > Guardian > **Private session**: the switch is on too.
 3. In the bar ask "calculate 15% of 2400" and "what time is it". Open History: neither question was added, the list
    still ends with the question of step 1.
-4. In Settings switch **Don't save what I ask** off. The lock button in the bar (leave it open) is no longer pressed.
+4. In Settings switch **Don't save what I ask** off. The lock button in the pill (leave the bar open) goes away.
    Ask "tell me the time" and check that History lists it again. In the Audit log of Settings > Guardian (press
    Refresh) the two newest entries read "Private session ended" and "Private session started"; neither says what you
    asked.
@@ -3575,7 +3624,7 @@ Set-up: the packaged app on a Windows 11 PC, with the theme **System** at first.
 4. Both themes. With a color chosen, switch Theme to Light and Dark (and set System and change the scheme of Windows): the shades change and the text stays readable in both (check a selected button, a link, a switch and the battery card).
 5. Warnings stay amber. With Blue chosen, turn on **Read-only mode** in Settings > Guardian and say `snap this window left`: the card that says that read-only mode is on is amber with a lock, not blue.
 6. The other windows. Capture Studio (Alt+Shift+S), Circle to Search (Alt+Shift+C), the welcome tour (Settings > General > Replay) and a pinned screenshot use the chosen color; change the color with a pin open and
-   with a screenshot under way: the pin follows. In dictation (Alt+Shift+D) the language badge and the ring around the microphone use it; the orb and the wave keep Beekeeper's own colors, as in the bar.
+   with a screenshot under way: the pin follows. In dictation (Alt+Shift+D) the language badge (shown when a language is chosen) and the ring around the microphone use it; the orb and the wave keep Beekeeper's own colors, as in the bar.
 7. Over a restart. Quit and start again: the color is the one that you chose (a window that is made on demand may show honey for a moment before it is told the color: write down if you see it).
 8. High contrast. Turn on a Windows contrast theme: the names of the colors and the check mark of the chosen one can be seen in Settings.
 
@@ -3641,8 +3690,8 @@ cloud model is optional (step 7): it needs a key of any OpenAI-compatible servic
 3. Switch **Use this model** on and press **Test connection**: it reads "Connected" with a time in milliseconds.
 4. Quit Ollama from its tray icon and press **Test connection** again: it reads "Connection failed" with a sentence
    that names Ollama and no key or server text. Start Ollama again.
-5. Open the assistant bar (Ctrl+Shift+Space) and ask "why is the sky blue". The answer streams in a card titled
-   "Answer - llama3.2". Ask something long ("write a long story") and press Esc while it streams: it stops.
+5. Open the assistant bar (Ctrl+Shift+Space) and ask "why is the sky blue". The answer streams in a card with
+   "llama3.2" under it. Ask something long ("write a long story") and press Esc while it streams: it stops.
 6. On the Ollama card write `http://example.com/v1` in **Address**: the field refuses it and says to use https, or http
    for a server on this PC, and the saved address does not change. Write `http://127.0.0.1:11434/v1`: it is accepted, the
    pill stays "On this PC" and **Test connection** reads "Connected" again.
@@ -3680,11 +3729,11 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
    for** to "Careful thinking". Switch both on. Two groups appear below Language models: **Choosing a model** and
    **Spending and usage** (with no model added they are not there, unless something that they hold was set or counted:
    step 7).
-2. In **Choosing a model**, **Answers** reads "Quick answers". Ask in the bar "why is the sky blue": the card is
-   titled "Answer - llama3.2:1b".
-3. Choose "Careful thinking" for **Answers** and ask again: "Answer - llama3.2:3b". Choose "Quick answers" again.
-4. Set **Favourite for quick answers** to "Careful" and ask: "Answer - llama3.2:3b". Set it back to "Choose for me" and
-   ask: "Answer - llama3.2:1b".
+2. In **Choosing a model**, **Answers** reads "Quick answers". Ask in the bar "why is the sky blue": the card says
+   "llama3.2:1b" under the answer (a screen reader calls it "Answer - llama3.2:1b").
+3. Choose "Careful thinking" for **Answers** and ask again: "llama3.2:3b". Choose "Quick answers" again.
+4. Set **Favourite for quick answers** to "Careful" and ask: "llama3.2:3b". Set it back to "Choose for me" and
+   ask: "llama3.2:1b".
 5. Switch **Keep questions on this PC** on: answers keep coming (both models are on this PC). Switch both models off:
    an amber note under the switch says that no model on this PC is switched on. Switch the models on and the switch off.
 6. Switch **Use Azure OpenAI** on without an endpoint: the favourites list "Azure OpenAI" too, but it is never asked
@@ -3726,7 +3775,7 @@ Continue with the two models of AI-04 (neither is marked "Can see pictures").
    pictures), and nothing is sent to any model.
 2. Add an Ollama model named "Eyes" with **Model** `llava`, tick **Can see pictures** and switch it on. Circle something
    again and press **Ask about this**: an answer about the picture streams in. Ask a text question in the bar: it is
-   still answered by "Quick" (the card reads "Answer - llama3.2:1b"), not by "Eyes".
+   still answered by "Quick" (the card says "llama3.2:1b"), not by "Eyes".
 3. An answer that runs out of room says so. Set the model's answer limit very low (a few tokens, where the model has
    one), circle something and press **Ask about this**: what the model got as far as is shown, and under it a line
    reads "The answer was cut off: the model ran out of room." Ask again with the limit raised: the line is gone.
@@ -3739,7 +3788,7 @@ three separate settings: changing one never changes another.
 Continue with "Quick" and "Careful" from AI-04, both switched on and **Answers** on "Quick answers".
 
 1. Change the **Address** of "Quick" to `http://localhost:11999/v1` (nothing listens there).
-2. Ask "why is the sky blue": the card is titled "Answer - llama3.2:3b" and a small line on it reads "Switched from Quick
+2. Ask "why is the sky blue": the card says "llama3.2:3b" under the answer and a small line on it reads "Switched from Quick
    to Careful: it could not be reached." The answer is complete.
 3. Press **Test connection** on "Quick": "Connection failed" and a sentence naming Quick (the test never falls back).
 4. Switch "Careful" off and ask again: the card reads "I could not reach Quick. Make sure it is running on this PC, and

@@ -1,6 +1,7 @@
 import { showToast } from '@renderer/components/Toast';
 import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
 import { SpeechPlayer } from '@renderer/lib/voice/player';
+import type { Rect, Size } from '@shared/geometry';
 import type { Bridge } from '@shared/ipc/bridge';
 import type {
   StudioActionResult,
@@ -8,6 +9,8 @@ import type {
   StudioShareTarget,
   SynthesizeResult,
 } from '@shared/ipc/types';
+import { clampCrop, isFullCrop, sameRect } from './edit/crop';
+import { isUnedited, nextOpId } from './edit/editor';
 import { flattenToPng, type Flattener, type PngBytes } from './edit/flatten';
 import {
   activeBoxes,
@@ -16,7 +19,7 @@ import {
   removeBox,
   toggleBox,
 } from './edit/redaction';
-import type { EditState } from './edit/types';
+import { EMPTY_EDIT, type EditState } from './edit/types';
 import { Shutter, type ShutterSound } from './shutter';
 import { createStudioStore, isBusy, type ActionId, type MenuId, type StudioStore } from './store';
 
@@ -80,9 +83,20 @@ export class StudioController {
   private sessionId: string | null = null;
   private closing: string | null = null;
   private image: HTMLImageElement | null = null;
+  /** The picture as it was taken: every edit is made on it, so what was cut off can be had again. */
+  private original: { image: HTMLImageElement; url: string; size: Size } | null = null;
+  private edit: EditState = EMPTY_EDIT;
   private editedPng: PngBytes | null = null;
+  /** Changes of the picture being made or asked for (a drag, keys): what is exported meanwhile waits for them. */
+  private barrier: Promise<unknown> = Promise.resolve();
+  /** How many changes of this picture have failed; a new picture has a count of its own. */
+  private failures = { count: 0 };
+  /** The change of the picture that is being made. */
+  private making: Promise<void> | null = null;
   private objectUrl: string | null = null;
   private exitTimer: number | null = null;
+  /** The close that follows an action that hands over to another app or window. */
+  private closeTimer: number | null = null;
   private readonly timers = new Set<number>();
   private textRequest = 0;
   private redactRequest = 0;
@@ -127,9 +141,19 @@ export class StudioController {
     };
   }
 
-  /** The decoded picture that is shown (edited or not): the editor draws from it. */
+  /** The decoded picture that is shown (edited or not). */
   get currentImage(): HTMLImageElement | null {
     return this.image;
+  }
+
+  /** The picture as it was taken: the editor draws on it, and the preview shows what an edit cut off. */
+  get originalImage(): HTMLImageElement | null {
+    return this.original?.image ?? null;
+  }
+
+  /** What was done to the picture so far. */
+  get appliedEdit(): EditState {
+    return this.edit;
   }
 
   // ---- session lifecycle ---------------------------------------------------------------------------
@@ -159,10 +183,12 @@ export class StudioController {
       width: image.naturalWidth || session.width,
       height: image.naturalHeight || session.height,
     };
+    this.original = { image, url: session.imageUrl, size };
     const next = this.store.getState();
+    next.setOriginalSize(size);
     next.setImage(session.imageUrl, size, false);
     next.setVisible(true);
-    next.announce('Screenshot ready. Use the toolbar below to edit, pin, copy, share or save it.');
+    next.announce('Screenshot ready.');
     this.playShutter();
     await this.bridge.invoke('studio:ready', { sessionId: session.id }).catch(() => undefined);
   }
@@ -233,8 +259,8 @@ export class StudioController {
   async copy(): Promise<void> {
     const session = this.session();
     if (!session) return;
-    const result = await this.perform('copy', () =>
-      this.bridge.invoke('studio:copy', { sessionId: session.id, ...this.edited() }),
+    const result = await this.perform('copy', async () =>
+      this.bridge.invoke('studio:copy', { sessionId: session.id, ...(await this.edited()) }),
     );
     if (result?.ok) {
       showToast({ title: 'Copied to clipboard', tone: 'success' });
@@ -247,11 +273,11 @@ export class StudioController {
   async save(saveAs = false): Promise<void> {
     const session = this.session();
     if (!session) return;
-    const result = await this.perform('save', () =>
+    const result = await this.perform('save', async () =>
       this.bridge.invoke('studio:save', {
         sessionId: session.id,
         ...(saveAs ? { saveAs: true } : {}),
-        ...this.edited(),
+        ...(await this.edited()),
       }),
     );
     if (!result) return;
@@ -270,11 +296,31 @@ export class StudioController {
     }
   }
 
+  /**
+   * Scrolls the window under the picture; the long picture arrives as a new screenshot. The message says why there is
+   * none, or that it is not the whole page.
+   */
+  async scrollCapture(): Promise<void> {
+    const session = this.session();
+    if (!session) return;
+    // A close that is waiting (after copying as a file) must not take the page away while it scrolls.
+    this.cancelClose();
+    this.store.getState().setNote(null);
+    const result = await this.perform('scroll', () =>
+      this.bridge.invoke('studio:scroll', { sessionId: session.id }),
+    );
+    if (result?.message) {
+      // Not a toast: that would lie over the buttons under the picture.
+      this.store.getState().setNote(result.message);
+      this.store.getState().announce(result.message);
+    }
+  }
+
   async pin(): Promise<void> {
     const session = this.session();
     if (!session) return;
-    const result = await this.perform('pin', () =>
-      this.bridge.invoke('studio:pin', { sessionId: session.id, ...this.edited() }),
+    const result = await this.perform('pin', async () =>
+      this.bridge.invoke('studio:pin', { sessionId: session.id, ...(await this.edited()) }),
     );
     if (result?.ok) {
       this.store.getState().announce('Pinned to your screen');
@@ -287,8 +333,8 @@ export class StudioController {
   async setWallpaper(): Promise<void> {
     const session = this.session();
     if (!session) return;
-    const result = await this.perform('wallpaper', () =>
-      this.bridge.invoke('studio:wallpaper', { sessionId: session.id, ...this.edited() }),
+    const result = await this.perform('wallpaper', async () =>
+      this.bridge.invoke('studio:wallpaper', { sessionId: session.id, ...(await this.edited()) }),
     );
     if (result?.ok) {
       showToast({
@@ -306,8 +352,12 @@ export class StudioController {
     const session = this.session();
     if (!session) return;
     this.closeMenu();
-    const result = await this.perform('share', () =>
-      this.bridge.invoke('studio:share', { sessionId: session.id, target, ...this.edited() }),
+    const result = await this.perform('share', async () =>
+      this.bridge.invoke('studio:share', {
+        sessionId: session.id,
+        target,
+        ...(await this.edited()),
+      }),
     );
     if (!result) return;
     if (!result.ok) {
@@ -403,7 +453,7 @@ export class StudioController {
       const result = await this.bridge.invoke('studio:assist', {
         sessionId: session.id,
         task: 'text',
-        ...this.edited(),
+        ...(await this.edited('reading')),
       });
       if (request !== this.textRequest) return;
       const sheet = this.store.getState();
@@ -483,14 +533,15 @@ export class StudioController {
     if (!session) return;
     this.closeMenu();
     const size = this.store.getState().imageSize;
-    if (!size) return;
+    // Boxes found in a picture that is being replaced would be put in the wrong place on the new one.
+    if (!size || this.store.getState().actions.edit === 'busy') return;
     const request = ++this.redactRequest;
     this.store.getState().setRedaction({ status: 'loading', boxes: [] });
     try {
       const result = await this.bridge.invoke('studio:assist', {
         sessionId: session.id,
         task: 'sensitive',
-        ...this.edited(),
+        ...(await this.edited('reading')),
       });
       if (request !== this.redactRequest) return;
       const boxes = boxesFromRegions(result.regions ?? [], size);
@@ -532,18 +583,21 @@ export class StudioController {
 
   /** Blurs the boxes that are still selected into the picture. */
   async applyRedaction(): Promise<void> {
-    const image = this.image;
-    const size = this.store.getState().imageSize;
     const boxes = activeBoxes(this.store.getState().redaction.boxes);
-    if (!image || !size) return;
+    if (!this.original) return;
     if (boxes.length === 0) {
       this.cancelRedaction();
       return;
     }
     this.store.getState().setRedaction({ status: 'applying' });
+    // The boxes are on the picture that is shown: on the one that was taken they are moved by the crop.
+    const { ops, crop } = this.edit;
+    const blurs = redactionOps(boxes, nextOpId(this.edit)).map((op) => ({
+      ...op,
+      rect: { ...op.rect, x: op.rect.x + (crop?.x ?? 0), y: op.rect.y + (crop?.y ?? 0) },
+    }));
     try {
-      const png = await this.flatten(image, size, { ops: redactionOps(boxes, 1), crop: null });
-      await this.replaceImage(png);
+      await this.applyEdit({ ops: [...ops, ...blurs], crop });
       this.store.getState().setRedaction({ status: 'idle', boxes: [] });
       showToast({
         title: 'Sensitive info hidden',
@@ -568,24 +622,68 @@ export class StudioController {
     this.store.getState().setMode('view');
   }
 
-  /** Done: flatten the edits into a new picture (at native resolution) and show it. */
+  /** Done: makes the edits on the picture as it was taken (at native resolution) and shows it. */
   async completeEdit(edit: EditState): Promise<void> {
-    const image = this.image;
-    const size = this.store.getState().imageSize;
-    if (!image || !size) return;
-    if (edit.ops.length === 0 && edit.crop === null) {
+    if (!this.original) return;
+    if (isUnedited(edit) && isUnedited(this.edit)) {
       this.cancelEdit();
       return;
     }
+    await this.change(edit, 'Changes applied. Save or copy to keep them.', () =>
+      this.store.getState().setMode('view'),
+    );
+  }
+
+  /** The preview's edges were dragged: cuts the picture as it was taken anew, narrower or wider. */
+  async resize(crop: Rect): Promise<void> {
+    if (this.making === null) return this.cut(crop);
+    // A change being made goes first and this one follows it: it is not dropped, and exports wait for both.
+    const release = this.holdExports();
+    const original = this.original;
+    while (this.making !== null) await this.making;
+    const cut = this.original === original ? this.cut(crop) : Promise.resolve();
+    release();
+    await cut;
+  }
+
+  private async cut(crop: Rect): Promise<void> {
+    const original = this.original;
+    if (!original) return;
+    const clamped = clampCrop(crop, original.size);
+    const next = isFullCrop(clamped, original.size) ? null : clamped;
+    const now = this.edit.crop;
+    if (next === null && now === null) return;
+    if (next && now && sameRect(next, now)) return;
+    await this.change({ ops: this.edit.ops, crop: next }, `${clamped.width} × ${clamped.height}`);
+  }
+
+  private change(edit: EditState, done: string, then?: () => void): Promise<void> {
+    const made: Promise<void> = this.makeChange(edit, done, then).finally(() => {
+      if (this.making === made) this.making = null;
+    });
+    this.making = made;
+    return made;
+  }
+
+  private async makeChange(edit: EditState, done: string, then?: () => void): Promise<void> {
+    const original = this.original;
+    // What was found in the picture as it was is not where it is now.
+    this.cancelRedaction();
     this.store.getState().setAction('edit', 'busy');
+    let failed = false;
     try {
-      const png = await this.flatten(image, size, edit);
-      await this.replaceImage(png);
-      this.store.getState().setMode('view');
+      await this.applyEdit(edit);
+    } catch {
+      failed = true;
+    }
+    // Another screenshot came meanwhile: what became of this change is none of its business.
+    if (this.original !== original) return;
+    if (!failed) {
+      then?.();
       this.store.getState().setAction('edit', 'done');
       this.after(FLASH_MS, () => this.store.getState().setAction('edit', 'idle'));
-      this.store.getState().announce('Changes applied. Save or copy to keep them.');
-    } catch {
+      this.store.getState().announce(done);
+    } else {
       this.store.getState().setAction('edit', 'error');
       this.after(FLASH_MS, () => this.store.getState().setAction('edit', 'idle'));
       showToast({
@@ -603,8 +701,22 @@ export class StudioController {
     return this.store.getState().session;
   }
 
-  /** The edited PNG, as the optional part of a request. */
-  private edited(): { png?: PngBytes } {
+  /**
+   * The edited PNG, once no change is being made or asked for, as the optional part of a request. For what leaves, fails
+   * when a change that it waited for failed or was given up, as what would be sent is not what was asked for; `reading`
+   * takes what is shown all the same. Later requests give what is shown.
+   */
+  private async edited(use: 'leaving' | 'reading' = 'leaving'): Promise<{ png?: PngBytes }> {
+    const failures = this.failures;
+    const before = failures.count;
+    let waited: Promise<unknown>;
+    do {
+      waited = this.barrier;
+      await waited;
+    } while (waited !== this.barrier);
+    if (use === 'leaving' && failures.count !== before) {
+      throw new Error('The picture could not be changed');
+    }
     return this.editedPng ? { png: this.editedPng } : {};
   }
 
@@ -634,8 +746,54 @@ export class StudioController {
     showToast({ title, ...(result.message ? { message: result.message } : {}), tone: 'error' });
   }
 
-  /** Replaces the picture with an edited PNG and frees the previous edited picture. */
-  private async replaceImage(png: PngBytes): Promise<void> {
+  /** Shows the picture as `edit` makes it from the one that was taken. */
+  private applyEdit(edit: EditState): Promise<void> {
+    const failures = this.failures;
+    const made = this.makeEdit(edit);
+    this.holdBack(
+      made.catch(() => {
+        failures.count += 1;
+      }),
+    );
+    return made;
+  }
+
+  /**
+   * Holds exports back while an edge is dragged or keys move it, so that nothing that is being cut off leaves: they go on
+   * once the returned function is called, after the change that followed has begun, and wait for that. With `dropped`, the
+   * cut was given up, and what waited for it is not sent.
+   */
+  holdExports(): (dropped?: boolean) => void {
+    let release = (): void => undefined;
+    this.holdBack(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const failures = this.failures;
+    return (dropped = false) => {
+      if (dropped) failures.count += 1;
+      release();
+    };
+  }
+
+  private holdBack(until: Promise<unknown>): void {
+    this.barrier = this.barrier.then(() => until);
+  }
+
+  private async makeEdit(edit: EditState): Promise<void> {
+    const original = this.original;
+    if (!original) return;
+    if (isUnedited(edit)) {
+      if (this.objectUrl) this.revokeObjectUrl(this.objectUrl);
+      this.objectUrl = null;
+      this.image = original.image;
+      this.edit = edit;
+      this.editedPng = null;
+      this.store.getState().setImage(original.url, original.size, false);
+      return;
+    }
+    const png = await this.flatten(original.image, original.size, edit);
     const url = this.createObjectUrl(new Blob([png], { type: 'image/png' }));
     let image: HTMLImageElement;
     try {
@@ -644,25 +802,40 @@ export class StudioController {
       this.revokeObjectUrl(url);
       throw error;
     }
+    // Another screenshot came meanwhile.
+    if (this.original !== original) {
+      this.revokeObjectUrl(url);
+      return;
+    }
     if (this.objectUrl) this.revokeObjectUrl(this.objectUrl);
     this.objectUrl = url;
     this.image = image;
+    this.edit = edit;
     this.editedPng = png;
     this.store
       .getState()
-      .setImage(url, { width: image.naturalWidth, height: image.naturalHeight }, true);
+      .setImage(url, { width: image.naturalWidth, height: image.naturalHeight }, true, edit.crop);
   }
 
   private closeAfter(ms: number): void {
-    this.after(ms, () => this.beginExit());
+    this.cancelClose();
+    this.closeTimer = this.after(ms, () => this.beginExit());
   }
 
-  private after(ms: number, run: () => void): void {
+  private cancelClose(): void {
+    if (this.closeTimer === null) return;
+    window.clearTimeout(this.closeTimer);
+    this.timers.delete(this.closeTimer);
+    this.closeTimer = null;
+  }
+
+  private after(ms: number, run: () => void): number {
     const timer = window.setTimeout(() => {
       this.timers.delete(timer);
       run();
     }, ms);
     this.timers.add(timer);
+    return timer;
   }
 
   private clearTimers(): void {
@@ -683,7 +856,12 @@ export class StudioController {
     if (this.objectUrl) this.revokeObjectUrl(this.objectUrl);
     this.objectUrl = null;
     this.image = null;
+    this.original = null;
+    this.edit = EMPTY_EDIT;
     this.editedPng = null;
+    this.barrier = Promise.resolve();
+    this.failures = { count: 0 };
+    this.making = null;
   }
 
   private async log(level: 'error' | 'warn', message: string): Promise<void> {

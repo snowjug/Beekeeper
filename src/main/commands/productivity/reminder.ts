@@ -76,6 +76,34 @@ function leadingReminder(
   };
 }
 
+/** A part of a day as the whole answer ("tonight", "tomorrow morning", "in the evening"), and "tomorrow" alone. */
+const PART_OF_DAY =
+  /^(?:(?:in|at|for|by) )?(?:(?<day>today|tomorrow|this) )?(?:(?:in|at) )?(?:the )?(?<part>morning|afternoon|evening|night|tonight)$|^(?<only>tomorrow)$/;
+/** The hour that a part of a day most often means; the card of the reminder says which time it is. */
+const PART_HOURS: Readonly<Record<string, string>> = {
+  morning: '9 am',
+  afternoon: '3 pm',
+  evening: '6 pm',
+  night: '8 pm',
+  tonight: '8 pm',
+};
+
+function partOfDayAnswered(text: string, now: Date, day: string | undefined): number | null {
+  const found = PART_OF_DAY.exec(text.replace(/^make it /, ''))?.groups;
+  if (found === undefined) return null;
+  const { part = 'morning' } = found;
+  const named =
+    found['only'] ??
+    (found['day'] === 'this' ? 'today' : found['day']) ??
+    (part === 'tonight' ? part : day);
+  const words = [
+    ...(named === undefined ? [] : [named]),
+    'at',
+    ...(PART_HOURS[part] ?? '').split(' '),
+  ];
+  return findScheduleTime(words, now)?.at ?? null;
+}
+
 /** Answers to "What should I remind you about?" / "When should I remind you?". */
 function matchAnswer(
   input: NormalizedInput,
@@ -84,7 +112,9 @@ function matchAnswer(
   const needsText = pendingQuestion(ctx, 'reminder', 'reminder-text');
   const asked = typeof needsText?.day === 'string' ? needsText.day : undefined;
   if (needsText !== null) {
-    const answer = remainingText(input.raw, input.tokens, new Set());
+    // An answer that is only politeness ("thank you") is the text as it was said.
+    const answer =
+      input.text === '' ? input.raw.trim() : remainingText(input.raw, input.tokens, new Set());
     if (answer === '') return null;
     if (typeof needsText.at === 'number') {
       return { slots: { text: answer, at: needsText.at }, score: 0.5 };
@@ -101,7 +131,7 @@ function matchAnswer(
   const needsTime = pendingQuestion(ctx, 'reminder', 'reminder-time');
   if (needsTime !== null && typeof needsTime.text === 'string') {
     const day = typeof needsTime.day === 'string' ? needsTime.day : undefined;
-    const at = findAnsweredTime(input, ctx.now, day);
+    const at = findAnsweredTime(input, ctx.now, day) ?? partOfDayAnswered(input.text, ctx.now, day);
     if (at !== null) return { slots: { text: needsTime.text, at }, score: 0.6 };
   }
   return null;
@@ -112,7 +142,7 @@ function matchReminder(
   ctx: ParseContext,
 ): CommandMatch<ReminderSlots> | null {
   const { text, tokens, raw } = input;
-  if (text === '') return null;
+  if (text === '') return matchAnswer(input, ctx);
 
   const manage = parseManage(text, REMINDER_NOUN);
   if (manage !== null) return { slots: manage, score: manage.action === 'cancel' ? 0.94 : 0.9 };
@@ -121,7 +151,7 @@ function matchReminder(
   if (lead === null) return matchAnswer(input, ctx);
 
   const rest = tokens.slice(lead.from);
-  const time = findScheduleTime(rest, ctx.now);
+  const time = findScheduleTime(rest, ctx.now, { subjects: true });
   const repeat = findRepetition(rest);
   const dayOnly = time === null ? findDayWord(rest) : null;
   const consumed = new Set([
@@ -214,7 +244,7 @@ function setReminder(
       ctx,
       'That time has already passed',
       'Try a later time, or say "tomorrow at 9am" or "in 10 minutes".',
-      'That time has already passed. When should I remind you?',
+      'That time has passed; when instead?',
     );
   }
   if (slots.at - now > MAX_REMINDER_MS) {
@@ -231,7 +261,7 @@ function setReminder(
   const sentence = reminderSentence(slots.text, new Date(record.endsAt), ctx.now);
   const detail =
     slots.repeating === true
-      ? `In ${formatDuration(record.endsAt - now)}. I can only set one-time reminders for now.`
+      ? `In ${formatDuration(record.endsAt - now)}. Once only.`
       : `In ${formatDuration(record.endsAt - now)}`;
   return {
     cards: [statusCard(ctx, { tone: 'success', icon: 'bell', title: sentence, detail })],
@@ -257,7 +287,7 @@ export const reminderCommand = defineCommand<ReminderSlots>({
     if ('action' in slots) {
       return slots.action === 'list'
         ? listResult(ctx, REMINDER_NOUN)
-        : cancelResult(ctx, REMINDER_NOUN, slots.target);
+        : cancelResult(ctx, REMINDER_NOUN, slots.target, slots.ask);
     }
     if ('problem' in slots) return ask(slots, ctx);
     return setReminder(slots, ctx);

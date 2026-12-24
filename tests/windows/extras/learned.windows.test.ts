@@ -332,10 +332,10 @@ describe.skipIf(!enabled)('what Beekeeper learned, on the real file system of Wi
         'Close the bar and open it again with its hotkey, and wait a second without typing.',
         'Read the card with a screen reader (or Narrator), press Tab and Shift+Tab, then press **Not now**. Open the bar again.',
         'In Settings > Memory under **Suggestions in the bar** press **Show suggestions again**, and open the bar once more. Press **Look at it**.',
-        'Press **Show suggestions again** once more and open the bar so that the card shows. With the card showing, start a private session with the lock button of the bar, and end it.',
+        'Press **Show suggestions again** once more and open the bar so that the card shows. With the card showing, start a private session with the lock button under More in the bar, and end it.',
       ],
       expected:
-        'The card says only that Beekeeper noticed something about how you open apps and that you decide in Settings > Memory (no app, no word, no number), takes no focus from the input, is announced once, and its three buttons are reachable by keyboard. After **Not now** the chips are back and the card does not come when the bar is opened again (it waits a week). After **Show suggestions again** it comes at the next opening, and **Look at it** opens Settings > Memory at the page of what was noticed. With a task running, in a private session or in read-only mode, the bar shows the chips only. A card that is showing when a private session begins goes at once, and does not come back when the private session ends (it was drawn that day).',
+        'The card says only that Beekeeper noticed something about how you open apps and that you decide in Settings > Memory (no app, no word, no number), takes no focus from the input, is announced once, and its three buttons are reachable by keyboard. After **Not now** the card goes and does not come when the bar is opened again (it waits a week). After **Show suggestions again** it comes at the next opening, and **Look at it** opens Settings > Memory at the page of what was noticed. With a task running, in a private session or in read-only mode, the bar shows no card. A card that is showing when a private session begins goes at once, and does not come back when the private session ends (it was drawn that day).',
     },
   );
 

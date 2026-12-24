@@ -1928,7 +1928,6 @@ describe('a step that closes an app, held to the programs that closing it would 
   }
 
   it.each([
-    ['windowsterminal', 'Neutral Editor', 'Docs - Neutral Editor'],
     ['bitwarden', 'Neutral Editor', 'Docs - Neutral Editor'],
     ['KeePass', 'keepa', 'Database - KeePass'],
   ])(
@@ -1946,6 +1945,18 @@ describe('a step that closes an app, held to the programs that closing it would 
       expect(spies.closeApp).not.toHaveBeenCalled();
     },
   );
+
+  // A terminal is taken by no title (closing it would end every tab), so the name comes to nothing of it.
+  it('closes nothing of a terminal for a name that only ends its title', async () => {
+    const { system, closed, ended } = realApps(() => [
+      { pid: 1234, name: 'windowsterminal', title: 'Docs - Neutral Editor' },
+    ]);
+    const { run, task, call, approvals } = setup({ autonomy: 'ask-risky' }, { system });
+    approvals.autoAnswer = 'approved';
+    await run(call('close_app', { name: 'Neutral Editor' }), task);
+    expect(closed()).toEqual([]);
+    expect(ended()).toEqual([]);
+  });
 
   it('does not close a program that the user never wants touched, for a prefix of its name', async () => {
     // A program that no table of names knows: only the process that is found says what the name comes to.

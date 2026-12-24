@@ -60,6 +60,54 @@ describe('starting', () => {
   });
 });
 
+describe('a change of the picture that fails', () => {
+  it('takes the export that waited for it with it, and later ones give what is shown', async () => {
+    const harness = createHarness();
+    await open(harness);
+    const made = gate();
+    harness.flatten.mockImplementationOnce(async () => {
+      await made.promise;
+      throw new Error('Canvas allocation failed');
+    });
+    await act(async () => {
+      const resizing = harness.controller.resize({ x: 0, y: 0, width: 300, height: 300 });
+      const copying = harness.controller.copy();
+      made.open();
+      await Promise.all([resizing, copying]);
+    });
+    expect(harness.inputsOf('studio:copy')).toEqual([]);
+    await act(async () => {
+      await harness.controller.copy();
+    });
+    expect(harness.inputsOf('studio:copy')).toEqual([{ sessionId: 'session-1' }]);
+  });
+
+  it('leaves the export of the next picture alone when it was of the one before', async () => {
+    const harness = createHarness();
+    await open(harness);
+    const made = gate();
+    harness.flatten.mockImplementationOnce(async () => {
+      await made.promise;
+      throw new Error('Canvas allocation failed');
+    });
+    let resizing: Promise<void> | undefined;
+    await act(async () => {
+      resizing = harness.controller.resize({ x: 0, y: 0, width: 300, height: 300 });
+      await harness.controller.onSession(makeSession({ id: 'session-2' }));
+    });
+    await act(async () => {
+      const release = harness.controller.holdExports();
+      const copying = harness.controller.copy();
+      made.open();
+      await resizing;
+      release();
+      await copying;
+    });
+    expect(harness.inputsOf('studio:copy')).toEqual([{ sessionId: 'session-2' }]);
+    expect(toastTitles()).not.toContain('Could not apply the changes');
+  });
+});
+
 describe('a new capture', () => {
   it('decodes the image, shows it and tells main the window can appear', async () => {
     const harness = createHarness();
@@ -482,6 +530,34 @@ describe('pin, wallpaper and share', () => {
       await vi.advanceTimersByTimeAsync(1500);
     });
     expect(harness.store.getState().visible).toBe(false);
+  });
+
+  it('does not close under a scroll capture that was started before the close that was waiting', async () => {
+    const harness = createHarness({
+      handlers: { 'studio:scroll': () => new Promise(() => undefined) },
+    });
+    await open(harness);
+    await act(async () => {
+      await harness.controller.share('file');
+    });
+    await act(async () => {
+      void harness.controller.scrollCapture();
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(harness.store.getState().visible).toBe(true);
+  });
+
+  it('says when a long picture is not the whole page, without a toast over the buttons', async () => {
+    const harness = createHarness({
+      handlers: { 'studio:scroll': () => ({ ok: true, message: 'Not the whole page' }) },
+    });
+    await open(harness);
+    await act(async () => {
+      await harness.controller.scrollCapture();
+    });
+    expect(harness.store.getState().note).toBe('Not the whole page');
+    expect(harness.store.getState().announcement).toBe('Not the whole page');
+    expect(toastTitles()).toEqual([]);
   });
 
   it('tells the user to paste into the e-mail after Email…', async () => {

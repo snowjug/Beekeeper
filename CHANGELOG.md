@@ -8,6 +8,18 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **A Rust version of the app, being built (`native/`).** For Windows, macOS and Linux, with the same screens: the
+  shortcut, the tray, the bar, the wake word, speech in and out, push-to-talk, dictation, and the first commands (time,
+  weather, definitions, calculations, unit conversions, volume, brightness, media keys, screenshots with Capture Studio,
+  also from its shortcut and the tray, and its scroll capture (Windows and Linux), timers, alarms, reminders, notes,
+  opening, closing and switching apps, websites, system info, dark mode, shutting down, restarting and sleep, the Recycle
+  Bin, settings pages, and "repeat that" and "copy that"). Much is not ported yet,
+  and the installer still ships the app as before; what works and what does not is in
+  [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a person.
+- **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
+  you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
+  heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has
+  an end-to-end check with Edge and Notepad on a Windows runner of GitHub; not tried by hand. See SC-01 and SC-02 in `docs/WINDOWS-VERIFICATION.md`.
 - **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
   notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each of the first five action items, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
   `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, and an end-to-end check of the built app passes on a Windows runner; not tried by hand.
@@ -813,6 +825,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Changed
 
+- **The assistant bar is one compact pill.** An orb, the words you say or type, the microphone, and the other controls under **More**; answers float above it, with no box inside a box. While it listens, a ring of colour turns round the pill and your words appear in it. The suggestion chips and the long hints in the field are gone.
+- **The listening glow is soft and round (it looked like a box).** One continuous light round the screen that follows rounded corners, at any scaling. The glow, the bar and the dictation pill no longer get Windows 11's shadow, rounded corners or accent-colour border, which drew a box round a see-through window. With several screens, it is on the screen of the bar, wherever the pointer is.
+- **The dictation pill says one word.** "Listening" instead of two lines of instructions; the key that finishes is on the microphone's tooltip, and the language chip shows only when a language is chosen.
 - **The audit log and the logs keep only what is plain, and a label of the rest.** Before, a secret was found in the words of a request by its name and its value (in the
   dozens of ways that a value can be written), and every way that was not thought of left the secret in the log: sixty findings in a few days, and each fix left the next
   corner. Now the summary and the detail of an entry of the audit log, and every text that the program hands to the logger, are kept as they are only when everything about
@@ -871,6 +886,24 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A blur no longer shows what it hides.** Cutting a picture through a blurred or pixelated part, or blurring at the edge of a screenshot, could leave the text readable.
+- **The wake word no longer opens the bar by itself on words that only sound like it.** "Hey bookkeeper", "they be keeping it" and speech in other languages woke it; now the first word must be heard clearly and the sound is read a second time against words like it. In a test on recorded and made voices, wake-ups on near words fell from 21% to 7% and on 6 hours of read English from one in six hours to none, while the true phrase still woke it 97% of the time. It is not perfect: "a beekeeper" or "hey big keeper" can still wake it.
+- **What is said aloud never searches the web or starts anything on a guess.** A spoken request runs a command only when it is that command; a near miss shows what was heard with a **Search** button. A spoken "close" takes only the app you name; a sound-alike ("close the stream", "close crow") closes nothing. With an AI model set up, the model answers instead, but right after the wake word only what asks something (a question or a request). Said aloud, "delete last note" and "cancel all timers" (or reminders, alarms) ask first, with a button that acts once and only on what was asked about: a note saved or a timer set after the question is left alone. Noise that is written down as words (`[Music]`, `[gunshot]`) is dropped without a word, and a wake that heard nothing closes the bar quietly.
+- **"Close this window", "switch to Chrome", "go to Notepad", "pause", "next song" and "stop the music" work.** They went to the web or the AI. Closing takes only the window that was in front when the bar opened and asks it as its close button does (it may ask to save); read-only mode refuses it. "Pause" and "play" ask Windows' media session, so "pause" never starts what was paused. Not tried on real Windows.
+- **"Open downloads", "open documents", "open this PC" and "open recycle bin" open the folder** instead of saying that it cannot be found, and closing one of them by name never closes every folder window with it.
+- **"Close the current window" no longer closes whatever window has "current" in its title.**
+- **A shortcut that another app already has is said in a notice** that opens Settings > Hotkeys, instead of its keys doing nothing.
+- **"Close settings" after "open settings" closes Beekeeper's settings window** (and "close dashboard" the dashboard) instead of saying that Settings isn't running; "close windows settings" still closes Windows' Settings.
+- **A minimized app from the Microsoft Store, such as Calculator or Windows Settings, closes** instead of being called part of Windows.
+- **"Go to YouTube", "open Google and search for …", "screenshot this" and "calculator" do what they say** instead of searching the web for those words or failing a sum.
+- **"Wake me up at 6.15 p m" rings in the evening,** not in the morning.
+- **A screenshot of one window or page is no longer a picture of the whole screen.** "Take a screenshot of this window" says that only the whole screen can be taken here and offers **Whole screen**; nothing is saved until you press it.
+- **The "Which one did you mean?" buttons work for an app with a long name and for one called Settings.**
+- **"Search for cats and close Discord" does both,** as does "… and set a five minute timer" or another command after a search; "… and share my documents" is not sent to the web, "google how to create a note and delete a note" deletes nothing, and "hotels and check availability" is still one search.
+- **A spoken "you tube" means YouTube,** "set volume two thirty" (as "to thirty" is sometimes heard) sets it to 30%, and a "set" heard as "said" still sets the volume or the brightness.
+- **On a slow computer a spoken command is no longer cut off** at a pause while the speech recognizer is still catching up.
+- **"Hey, open Chrome", "take a screenshot now", "sound off" and "volume mute" work,** and "stop the alarm" or "snooze" get an answer instead of a web search (an alarm chimes once; the next one is not cancelled).
+- **Answering Beekeeper's own questions works:** "five" or "make it ten minutes" after "How long?", and "tomorrow morning" (9 AM), "this evening" (6 PM) or "tonight" (8 PM) after "When should I remind you?".
 - **The microphone indicators stay true.** A dictation that ends while the assistant still listens no longer turns the tray's listening icon off; a screenshot or Circle to Search takes the glow off for the picture and puts it back; and a page of Beekeeper that stops working no longer leaves the icon and the glow on.
 - **One setting that cannot be read no longer opens what you had closed.** A section of the settings file with an unreadable value is still given its defaults, but the microphone switch, dictation switched off, secret hiding, blacking out in captures, read-only mode, "Suggest only", access set to Deny, the programs that are never touched or only after you are asked, "no history", screenshots not saved by themselves, questions kept on this PC, the spending limit, the Guardian Bee and lower limits of a task stay as you set them.
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.
@@ -895,6 +928,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **The history's list of steps that did not work counts only the runs of each workflow as it is now,** so that after an edit it no longer names a step that was removed or moved.
 - **A trigger folder that is renamed and made again is watched again,** within a minute, on a drive that numbers no folder (a FAT stick, some servers) as well: the watch used to stay with the renamed one.
 - **A new file that arrives while the watch of a trigger folder fails,** as when a network share drops, is offered once the folder is watched again.
+- **A file dropped into a trigger folder the instant it starts being watched** is no longer missed.
+- **A trigger folder swapped for another one just as it starts being watched** is noticed at the next check.
 - **A new file of a trigger folder is not lost while the folder is slow to list,** as on a network share: it is listed once at a time, and once more after a change heard meanwhile.
 - **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
 - **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.

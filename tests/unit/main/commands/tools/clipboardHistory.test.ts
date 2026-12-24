@@ -215,9 +215,7 @@ describe('the history in the bar', () => {
     expect(list.markdown).toContain('3. `alpha`');
     expect(list.markdown).toContain('chrome');
     expect(list.markdown).toContain('just now');
-    expect(result.speech).toBe(
-      'There are 3 items in your clipboard history. They are on the screen.',
-    );
+    expect(result.speech).toBe('3 clipboard items are on the screen.');
   });
 
   it('says that the pinned items come first when one is pinned, as the list shows them, and not "newest first": an older pinned item is above a newer one', async () => {

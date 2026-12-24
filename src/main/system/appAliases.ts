@@ -9,10 +9,14 @@ export interface AppAlias {
   display: string;
   /** What people say. */
   phrases: readonly string[];
+  /** What a recognizer writes for the name ("crow" for Chrome): good for opening or typing, not for closing what was said aloud. */
+  mishearings?: readonly string[];
   /** Start menu / built-in app names to look for, most specific first. */
   names: readonly string[];
   /** Process image names (no extension) of the app's windows. */
   processes?: readonly string[];
+  /** A folder or a place that a window of Explorer shows: closing it never closes Explorer, which would close every folder. */
+  place?: true;
 }
 
 export const APP_ALIASES: readonly AppAlias[] = [
@@ -60,7 +64,8 @@ export const APP_ALIASES: readonly AppAlias[] = [
   },
   {
     display: 'Google Chrome',
-    phrases: ['chrome', 'google chrome', 'crome', 'chrom', 'krome', 'crow', 'chrome browser'],
+    phrases: ['chrome', 'google chrome', 'chrome browser'],
+    mishearings: ['crome', 'chrom', 'krome', 'crow'],
     names: ['google chrome', 'chrome'],
     processes: ['chrome'],
   },
@@ -72,7 +77,8 @@ export const APP_ALIASES: readonly AppAlias[] = [
   },
   {
     display: 'Microsoft Teams',
-    phrases: ['teams', 'microsoft teams', 'ms teams', 'team', 'tims'],
+    phrases: ['teams', 'microsoft teams', 'ms teams'],
+    mishearings: ['team', 'tims'],
     names: ['microsoft teams', 'teams'],
     processes: ['ms-teams', 'teams'],
   },
@@ -84,7 +90,8 @@ export const APP_ALIASES: readonly AppAlias[] = [
   },
   {
     display: 'Spotify',
-    phrases: ['spotify', 'spotify music', 'spotty fi', 'spot a fi', 'spotifi'],
+    phrases: ['spotify', 'spotify music'],
+    mishearings: ['spotty fi', 'spot a fi', 'spotifi'],
     names: ['spotify'],
     processes: ['spotify'],
   },
@@ -160,6 +167,45 @@ export const APP_ALIASES: readonly AppAlias[] = [
     names: ['registry editor'],
     processes: ['regedit'],
   },
+  // Folders and places: no processes, so that "close" never takes them for Explorer.
+  {
+    display: 'Downloads',
+    phrases: ['downloads', 'downloads folder', 'download folder', 'my downloads'],
+    names: ['downloads'],
+    place: true,
+  },
+  {
+    display: 'Documents',
+    phrases: ['documents', 'documents folder', 'docs folder', 'my documents'],
+    names: ['documents'],
+    place: true,
+  },
+  {
+    display: 'Pictures',
+    phrases: ['pictures', 'pictures folder', 'picture folder', 'photos folder', 'my pictures'],
+    names: ['pictures'],
+    place: true,
+  },
+  { display: 'Desktop', phrases: ['desktop', 'desktop folder'], names: ['desktop'], place: true },
+  { display: 'Music', phrases: ['music', 'music folder'], names: ['music folder'], place: true },
+  {
+    display: 'Videos',
+    phrases: ['videos', 'videos folder', 'video folder'],
+    names: ['videos folder'],
+    place: true,
+  },
+  {
+    display: 'This PC',
+    phrases: ['this pc', 'my pc', 'computer', 'my computer', 'this computer'],
+    names: ['this pc'],
+    place: true,
+  },
+  {
+    display: 'Recycle Bin',
+    phrases: ['recycle bin', 'trash', 'bin'],
+    names: ['recycle bin'],
+    place: true,
+  },
 ];
 
 /**
@@ -198,12 +244,16 @@ export interface AliasHit {
   exact: boolean;
 }
 
-/** Aliases whose spoken phrase equals the variant (or is a typo of it, for phrases of 5+ letters). */
-export function matchAliases(variants: readonly string[]): AliasHit[] {
+/**
+ * Aliases whose spoken phrase equals the variant (or is a typo of it, for phrases of 5+ letters). `mishearings`: also the
+ * words that a recognizer writes for a name.
+ */
+export function matchAliases(variants: readonly string[], mishearings = true): AliasHit[] {
   const hits: AliasHit[] = [];
   for (const alias of APP_ALIASES) {
     let best: AliasHit | null = null;
-    for (const phrase of alias.phrases) {
+    const phrases = mishearings ? [...alias.phrases, ...(alias.mishearings ?? [])] : alias.phrases;
+    for (const phrase of phrases) {
       for (const variant of variants) {
         if (variant === phrase) {
           best = { alias, exact: true };
@@ -266,9 +316,9 @@ function titleCase(text: string): string {
 }
 
 /** Friendly app name for messages: "vs code" -> "Visual Studio Code", "foo bar" -> "Foo Bar". */
-export function displayNameFor(query: string): string {
+export function displayNameFor(query: string, mishearings = true): string {
   const variants = queryVariants(query);
-  const [hit] = matchAliases(variants);
+  const [hit] = matchAliases(variants, mishearings);
   if (hit !== undefined) return hit.alias.display;
   const [first] = variants;
   return first === undefined ? query.trim() : titleCase(first);

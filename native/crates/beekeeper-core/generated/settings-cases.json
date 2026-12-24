@@ -1,0 +1,836 @@
+[
+  {
+    "stored": null,
+    "read": {}
+  },
+  {
+    "stored": "not settings",
+    "read": {}
+  },
+  {
+    "stored": [],
+    "read": {}
+  },
+  {
+    "stored": {},
+    "read": {}
+  },
+  {
+    "stored": {
+      "general": {
+        "theme": "dark",
+        "accent": "custom",
+        "accentCustom": "ABC",
+        "weatherLocation": {
+          "mode": "manual",
+          "city": "  Pune  "
+        }
+      },
+      "extra": 1
+    },
+    "read": {
+      "general": {
+        "startWithWindows": false,
+        "theme": "dark",
+        "accent": "custom",
+        "accentCustom": "#aabbcc",
+        "language": "en-US",
+        "units": "metric",
+        "weatherLocation": {
+          "mode": "manual",
+          "city": "Pune"
+        }
+      }
+    }
+  },
+  {
+    "stored": {
+      "general": {
+        "theme": "purple",
+        "accent": "nope",
+        "accentCustom": "red",
+        "units": "imperial"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "general": {
+        "weatherLocation": {
+          "city": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "units": "imperial"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "hotkeys": {
+        "assistant": "not a shortcut",
+        "capture": "Alt+Shift+9"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "hotkeys": {
+        "assistant": "Ctrl+Alt+B",
+        "unknown": true
+      }
+    },
+    "read": {
+      "hotkeys": {
+        "assistant": "Ctrl+Alt+B",
+        "circle": "Alt+Shift+C",
+        "capture": "Alt+Shift+S",
+        "dictation": "Alt+Shift+D"
+      }
+    }
+  },
+  {
+    "stored": {
+      "voice": {
+        "microphoneAllowed": false,
+        "ttsRate": 9
+      }
+    },
+    "read": {
+      "voice": {
+        "microphoneAllowed": false,
+        "micDeviceId": "default",
+        "ttsEnabled": true,
+        "ttsVoiceUri": "",
+        "ttsRate": 1,
+        "pushToTalk": false,
+        "wakeWord": false,
+        "wakePhrase": "",
+        "wakeWordPauseOnBatterySaver": true,
+        "bargeIn": false,
+        "earcons": true,
+        "liveConversation": false,
+        "liveService": "",
+        "liveModel": "",
+        "sttEngine": "whisper",
+        "ttsEngine": "natural",
+        "language": "auto",
+        "whisperModel": "small",
+        "naturalVoice": "asha",
+        "naturalSpeed": 1,
+        "elevenLabsVoiceId": "",
+        "elevenLabsModel": "eleven_flash_v2_5",
+        "azureVoice": "en-US-AriaNeural"
+      }
+    }
+  },
+  {
+    "stored": {
+      "voice": {
+        "microphoneAllowed": "no",
+        "wakeWord": true
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "voice": {
+        "wakePhrase": "   okay hive                                                                                          ",
+        "liveService": "                                                  azure"
+      }
+    },
+    "read": {
+      "voice": {
+        "microphoneAllowed": true,
+        "micDeviceId": "default",
+        "ttsEnabled": true,
+        "ttsVoiceUri": "",
+        "ttsRate": 1,
+        "pushToTalk": false,
+        "wakeWord": false,
+        "wakePhrase": "okay hive",
+        "wakeWordPauseOnBatterySaver": true,
+        "bargeIn": false,
+        "earcons": true,
+        "liveConversation": false,
+        "liveService": "azure",
+        "liveModel": "",
+        "sttEngine": "whisper",
+        "ttsEngine": "natural",
+        "language": "auto",
+        "whisperModel": "small",
+        "naturalVoice": "asha",
+        "naturalSpeed": 1,
+        "elevenLabsVoiceId": "",
+        "elevenLabsModel": "eleven_flash_v2_5",
+        "azureVoice": "en-US-AriaNeural"
+      }
+    }
+  },
+  {
+    "stored": {
+      "voice": {
+        "wakeWord": true,
+        "pushToTalk": true,
+        "elevenLabsVoiceId": "a b"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "dictation": {
+        "enabled": false,
+        "silenceSeconds": 100
+      }
+    },
+    "read": {
+      "dictation": {
+        "enabled": false,
+        "language": "inherit",
+        "method": "type",
+        "silenceSeconds": 2,
+        "spokenPunctuation": true
+      }
+    }
+  },
+  {
+    "stored": {
+      "capture": {
+        "autoSave": false,
+        "dismissAfterSeconds": 1.5
+      }
+    },
+    "read": {
+      "capture": {
+        "openStudio": true,
+        "glowFrame": true,
+        "autoSave": false,
+        "autoCopy": false,
+        "saveFolder": "",
+        "dismissAfterSeconds": 0,
+        "shutterSound": true
+      }
+    }
+  },
+  {
+    "stored": {
+      "privacy": {
+        "saveHistory": false,
+        "keepConversation": "yes"
+      }
+    },
+    "read": {
+      "privacy": {
+        "saveHistory": false,
+        "keepConversation": false
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "llmProviders": [
+          {
+            "id": "local",
+            "label": "Local",
+            "baseUrl": "http://localhost:11434/v1",
+            "model": "llama3"
+          }
+        ]
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [
+          {
+            "id": "local",
+            "label": "Local",
+            "baseUrl": "http://localhost:11434/v1",
+            "model": "llama3",
+            "tier": "balanced",
+            "tools": true,
+            "vision": false,
+            "price": null,
+            "enabled": true
+          }
+        ],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": false,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "llmProviders": [
+          {
+            "id": "azure",
+            "label": "Taken",
+            "baseUrl": "https://a.example/v1",
+            "model": "m"
+          }
+        ],
+        "localOnly": true
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": true,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "llmProviders": [
+          {
+            "id": "x",
+            "label": "Plain",
+            "baseUrl": "http://10.0.0.2/v1",
+            "model": "m"
+          }
+        ],
+        "monthlyLimitUsd": 5,
+        "guardianReviewRequired": true,
+        "agentMaxSteps": 3,
+        "agentMaxMinutes": 1000000
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": false,
+        "monthlyLimitUsd": 5,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "",
+        "guardianReview": "off",
+        "guardianReviewRequired": true,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "monthlyLimitUsd": "broken",
+        "localOnly": true,
+        "agentMaxSteps": 2,
+        "useAzureSpeech": "x"
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": true,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "openAiEndpoint": "http://evil.example.com",
+        "useAzureOpenAi": true
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": true,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": false,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "openAiEndpoint": " https://me.openai.azure.com/ ",
+        "speechRegion": "EastUS"
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "EastUS",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "https://me.openai.azure.com/",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": false,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "openAiEndpoint": "https://user@me.openai.azure.com",
+        "azureTier": "huge"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "guardian": {
+        "appRules": [
+          null
+        ],
+        "readOnly": true
+      }
+    },
+    "read": {
+      "guardian": {
+        "autonomy": "ask",
+        "readOnly": true,
+        "hideSecrets": false,
+        "coverInCaptures": false,
+        "screenAccess": "ask",
+        "clipboardAccess": "deny",
+        "fileAccess": "ask",
+        "diagnosticsAccess": "ask",
+        "appRules": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "guardian": {
+        "readOnly": true,
+        "hideSecrets": true,
+        "screenAccess": "deny",
+        "fileAccess": "sometimes",
+        "autonomy": "suggest",
+        "appRules": [
+          {
+            "app": " keepass ",
+            "access": "never"
+          },
+          {
+            "app": "notepad",
+            "access": "allow"
+          },
+          {
+            "app": "bad<",
+            "access": "never"
+          }
+        ]
+      }
+    },
+    "read": {
+      "guardian": {
+        "autonomy": "suggest",
+        "readOnly": true,
+        "hideSecrets": true,
+        "coverInCaptures": false,
+        "screenAccess": "deny",
+        "clipboardAccess": "deny",
+        "fileAccess": "ask",
+        "diagnosticsAccess": "ask",
+        "appRules": [
+          {
+            "app": "keepass",
+            "access": "never"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "stored": {
+      "memory": 7,
+      "workflows": {
+        "enabled": true
+      },
+      "updates": null,
+      "onboarding": {
+        "completed": true
+      }
+    },
+    "read": {
+      "onboarding": {
+        "completed": true
+      },
+      "workflows": {
+        "enabled": true,
+        "history": false,
+        "offers": false
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerTestCommand": 5,
+        "developerFolder": 7,
+        "agentDeveloper": true
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": false,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": true,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "relative",
+        "localOnly": true
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": true,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "C:\\Projects\\app",
+        "localOnly": true
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": true,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "C:\\Projects\\app",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "C:\\"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "C:\\Users\\me\\.SSH"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\code\\NUL.txt"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\PROGRA~1\\app"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\code\\app."
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\co​de"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\com¹\\x"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "\\\\server\\share\\app"
+      }
+    },
+    "read": {}
+  }
+]

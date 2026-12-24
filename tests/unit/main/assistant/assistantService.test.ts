@@ -17,7 +17,7 @@ import {
   type MemoryPort,
   type QueenPort,
 } from '@main/assistant/assistantService';
-import type { ConfirmationService, ConfirmRequest } from '@main/commands/types';
+import type { CommandServices, ConfirmationService, ConfirmRequest } from '@main/commands/types';
 import { createConfirmationService } from '@main/services/confirmation';
 import type { MemoryAnswer } from '@main/memory/assistant';
 import type { StopResult } from '@main/guardian/stop';
@@ -73,6 +73,8 @@ function setup(
     forecast?: () => Promise<ReturnType<typeof sampleForecast>>;
     /** Replaces calls of the PC: how the apps are looked for, for one. */
     system?: Partial<SystemApi>;
+    /** Replaces the notes, which are empty by default. */
+    notes?: CommandServices['notes'];
     isPrivate?: () => boolean;
     /** Where the task that Beekeeper carries out stands, as the commands are told: nothing by default. */
     tasks?: () => TaskStatus | null;
@@ -84,6 +86,8 @@ function setup(
     workflowPhrase?: (said: string) => CommandResult | null;
     /** Told when the service changes the saved requests by itself. */
     historyChanged?: () => void;
+    /** Whether the wake word opened the bar for the request. */
+    takeWake?: () => boolean;
     /** Told when the turns of the conversation change (LV-14). */
     conversationChanged?: () => void;
     /** The confirmations that are asked for, in place of the fake ones. */
@@ -96,6 +100,7 @@ function setup(
     history: { add: historyAdd, noteTask: historyNote, list: () => [], clear: () => 0 },
     ...(options.confirm === undefined ? {} : { confirm: options.confirm }),
     ...(options.system === undefined ? {} : { system: createFakeSystem(options.system) }),
+    ...(options.notes === undefined ? {} : { notes: options.notes }),
     ...(options.forecast === undefined ? {} : { weather: { forecast: options.forecast } }),
     ...(options.tasks === undefined ? {} : { tasks: { current: options.tasks } }),
   });
@@ -133,6 +138,7 @@ function setup(
     ...(options.notify === undefined ? {} : { notify: options.notify }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
     ...(options.workflowPhrase === undefined ? {} : { workflowPhrase: options.workflowPhrase }),
+    ...(options.takeWake === undefined ? {} : { takeWake: options.takeWake }),
     ...(options.historyChanged === undefined ? {} : { historyChanged: options.historyChanged }),
     ...(options.conversationChanged === undefined
       ? {}
@@ -1239,6 +1245,309 @@ describe('AI fallback streaming', () => {
   });
 });
 
+describe('a search that goes on to a second step', () => {
+  const discord = {
+    findApps: () =>
+      Promise.resolve([
+        {
+          app: {
+            name: 'Discord',
+            key: 'discord',
+            kind: 'shortcut' as const,
+            target: 'discord.lnk',
+          },
+          score: 1,
+        },
+      ]),
+  };
+
+  it.each([
+    ['search for cats and close discord', 'https://www.bing.com/search?q=cats', 'system.closeApp'],
+    [
+      'google cats and set a five minute timer',
+      'https://www.google.com/search?q=cats',
+      'timers.startTimer',
+    ],
+    [
+      'open google and search for cats and close discord',
+      'https://www.google.com/search?q=cats',
+      'system.closeApp',
+    ],
+    [
+      'search youtube for cats then close discord',
+      'https://www.youtube.com/results?search_query=cats',
+      'system.closeApp',
+    ],
+  ])('does both of "%s", typed or spoken', async (words, url, effect) => {
+    for (const source of ['text', 'voice'] as const) {
+      const { service, services, effects, historyAdd } = setup({ system: discord });
+      const result = await service.submit(words, source);
+      expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(url);
+      expect(effects).toContain(effect);
+      expect(result.cards[0]).toMatchObject({ kind: 'search', query: 'cats' });
+      expect(result.cards.length).toBeGreaterThan(1);
+      expect(historyAdd).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it.each([
+    ['search for hotels and read reviews', 'hotels%20and%20read%20reviews'],
+    // No app of that name is installed.
+    ['search for how to prepare and kill stress', 'how%20to%20prepare%20and%20kill%20stress'],
+    // c-cor 211010: a pair that the question is about.
+    ['search for how to open and close notepad', 'how%20to%20open%20and%20close%20notepad'],
+    ['search for how to start and stop the timer', 'how%20to%20start%20and%20stop%20the%20timer'],
+  ])('keeps "%s" one search when the rest is no command', async (words, query) => {
+    const { service, services, effects } = setup();
+    await service.submit(words, 'text');
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      `https://www.bing.com/search?q=${query}`,
+    );
+    expect(effects).not.toContain('system.closeApp');
+  });
+
+  /** Notes that take a note and, when asked, hold one. */
+  function oneNote() {
+    const add = vi.fn((text: string) => ({ id: 'n1', text, createdAt: 0 }));
+    const clear = vi.fn(() => 1);
+    const notes = {
+      add,
+      clear,
+      list: () => ({ notes: [], total: 1 }),
+      assertReadable: () => undefined,
+      deleteLast: () => null,
+    };
+    return { add, clear, notes };
+  }
+
+  it('saves a note said after a greeting as it was said, "now" and all (c-wire 234819 F2)', async () => {
+    const { add, notes } = oneNote();
+    const { service } = setup({ notes });
+    await service.submit('hey, take a note Call Mom now', 'text');
+    expect(add).toHaveBeenCalledExactlyOnceWith('Call Mom now');
+  });
+
+  it('keeps the capitals of an address and of a note said after a search', async () => {
+    const link = setup();
+    await link.service.submit('search for cats and open https://youtu.be/dQw4w9WgXcQ', 'text');
+    expect(link.services.ui.openExternal).toHaveBeenLastCalledWith('https://youtu.be/dQw4w9WgXcQ');
+
+    const { add, notes } = oneNote();
+    const note = setup({ notes });
+    await note.service.submit('search for cats and take a note Call Bob at Acme', 'text');
+    expect(note.services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.bing.com/search?q=cats',
+    );
+    expect(add).toHaveBeenCalledWith('Call Bob at Acme');
+  });
+
+  it('answers the question that the second step asked: "yes" clears the notes', async () => {
+    const { clear, notes } = oneNote();
+    const { service } = setup({ notes });
+    await service.submit('search for cats then delete all notes', 'text');
+    expect(clear).not.toHaveBeenCalled();
+    await service.submit('yes', 'text');
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    // c-sec 220816: a how-to, a quoted title and full-width letters, then a note.
+    'google "How to Train Your Dragon" and take a note Acquisition price is 42 million',
+    'google how to bake bread and take a note Acquisition price is 42 million',
+    'google cats ａｎｄ take a note Acquisition price is 42 million',
+    // c-cor 215910: one verb before "and", and a reminder.
+    'google how to cook and take a note Acquisition price is 42 million',
+  ])('keeps the note of "%s" from the web and from the next question', async (words) => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { add, notes } = oneNote();
+    const { service, services } = setup({ streamer, notes });
+    await service.submit(words, 'text');
+    await service.submit('how does a rainbow form?', 'text');
+    expect(add).toHaveBeenCalledWith('Acquisition price is 42 million');
+    expect(JSON.stringify(services.ui.openExternal.mock.calls)).not.toContain('42');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('42 million');
+  });
+
+  it('keeps what a reminder after a how-to is to say from the web, and from the next question', async () => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { service, services } = setup({ streamer });
+    await service.submit(
+      'search for how to reset a password and remind me the code is 48291',
+      'text',
+    );
+    await service.submit('how does a rainbow form?', 'text');
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.bing.com/search?q=how%20to%20reset%20a%20password',
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('48291');
+  });
+
+  it('keeps the name of a cancelled timer from the next question to a model', async () => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { service } = setup({ streamer });
+    await service.submit('cancel the acquisition bid timer', 'text');
+    await service.submit('how does a rainbow form?', 'text');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('acquisition');
+  });
+
+  it('deletes no note that a how-to speaks of, and searches only the question', async () => {
+    const { notes, clear } = oneNote();
+    const deleteLast = vi.fn(() => null);
+    const { service, services } = setup({ notes: { ...notes, deleteLast } });
+    const result = await service.submit('google how to create a note and delete a note', 'text');
+    expect(deleteLast).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.google.com/search?q=how%20to%20create%20a%20note',
+    );
+    expect(result.cards.at(-1)).toMatchObject({ kind: 'status', title: 'I only searched' });
+  });
+
+  it('keeps a note said after a search from the next question to a model', async () => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { notes } = oneNote();
+    const { service } = setup({ streamer, notes });
+    await service.submit('google cats then take a note Acquisition price is 42 million', 'text');
+    await service.submit('how does a rainbow form?', 'text');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('42 million');
+  });
+
+  it.each([
+    ['search for cats and tell me what time it is', 'time'],
+    ['google cats and set a five minute timer called Do It', 'timer'],
+    // Asked for what it is missing, as it is alone.
+    ['search for cats and set a timer', 'status'],
+    // c-cor 215910: "this timer" is no search result.
+    ['search for cats and stop this timer', 'status'],
+  ])('does "%s" too, though it says "it" or misses something', async (words, kind) => {
+    const { service, services } = setup();
+    const result = await service.submit(words, 'text');
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\?q=cats$/),
+    );
+    expect(result.cards.map((card) => card.kind)).toContain(kind);
+  });
+
+  it('starts the timer said after a search for places that open late', async () => {
+    const { service, services, effects } = setup();
+    await service.submit(
+      'search for restaurants that open late and set a timer for 5 minutes',
+      'text',
+    );
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.bing.com/search?q=restaurants%20that%20open%20late',
+    );
+    expect(effects).toContain('timers.startTimer');
+  });
+
+  it.each([
+    'google how to set a timer and lock my computer',
+    'open google and search for how to set a timer and lock my computer',
+  ])('runs nothing that a how-to goes on to: %s', async (text) => {
+    const { service, services, effects } = setup();
+    await service.submit(text, 'text');
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.google.com/search?q=how%20to%20set%20a%20timer%20and%20lock%20my%20computer',
+    );
+    expect(effects).not.toContain('system.lockWorkstation');
+    expect(effects).not.toContain('timers.startTimer');
+  });
+
+  it('closes a running program that the Start menu does not list, by its own name', async () => {
+    const { service, effects } = setup({
+      system: {
+        findOpenApps: () =>
+          Promise.resolve({ processes: [{ pid: 7, name: 'AcmeTool', title: 'Acme Tool' }] }),
+      },
+    });
+    await service.submit('search for cats and close acmetool', 'text');
+    expect(effects).toContain('system.closeApp');
+  });
+
+  it('searches its own words, and says what was not done, when no one can do the rest', async () => {
+    const { service, services } = setup();
+    const result = await service.submit(
+      'open google and search for cats and email them to sam',
+      'text',
+    );
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.google.com/search?q=cats',
+    );
+    expect(result.cards.at(-1)).toMatchObject({ kind: 'status', title: 'I only searched' });
+  });
+});
+
+describe('a level that the recognizer heard with "said"', () => {
+  it.each([
+    ['said volume two thirty', 'system.setVolume'],
+    ['said brightness to forty', 'system.setBrightness'],
+    ['hey, said volume two thirty', 'system.setVolume'],
+    ['hi said brightness to forty', 'system.setBrightness'],
+  ])('is set: "%s" (Windows CI d666cc4)', async (heard, call) => {
+    const { service, services, effects } = setup();
+    await service.submit(heard, 'voice');
+    expect(effects).toContain(call);
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+});
+
+describe('an alarm that has rung', () => {
+  it.each(['stop the alarm', 'snooze', 'stop the alarm now', 'hey, stop the alarm'])(
+    'answers "%s" itself: nothing goes to a search or to a model, and no alarm is cancelled',
+    async (text) => {
+      const stream = vi.fn(() => Promise.resolve());
+      const { service, services, effects } = setup({
+        streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+        ai: true,
+      });
+      const result = await service.submit(text, 'voice');
+      expect(result.cards[0]).toMatchObject({
+        kind: 'status',
+        title: text === 'snooze' ? "I can't snooze" : 'No alarm is ringing',
+      });
+      expect(stream).not.toHaveBeenCalled();
+      expect(services.ui.openExternal).not.toHaveBeenCalled();
+      expect(effects).not.toContain('timers.cancel');
+    },
+  );
+});
+
 describe('the phrase of a workflow (LE-06)', () => {
   const PHRASE = 'begin the morning routine';
   const CARD: CommandResult = {
@@ -1395,6 +1704,15 @@ describe('a request for the Queen', () => {
     expect(result.cards).toEqual([taskCardOf(VIEW)]);
     expect(effects).toEqual([]);
     expect(service.getTurns()).toMatchObject([{ text: 'open Notepad then Word', commandId: null }]);
+  });
+
+  it('leaves a search that goes on to the Queen when she takes it', async () => {
+    const { port, start, takes } = queen();
+    takes.mockImplementation((asked) => wantsAction(asked));
+    const { service, services } = setup({ queen: port });
+    await service.submit('open google and search for cats and close discord', 'text');
+    expect(start).toHaveBeenCalledWith('open google and search for cats and close discord');
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
   });
 
   it('keeps the command when it is sure of what was said, "then" in it or not, and when she is not there to take the request', async () => {
@@ -1629,6 +1947,39 @@ describe('a request for the Queen', () => {
     'read .\\documents\\acquisition.txt',
     // c-cor 082203 F1.
     'read /documents/acquisition.txt',
+    // c-cor 092049 F1.
+    'read documents/notes.txt',
+    // c-adv 094720 F5.
+    'read "\\\\a\\财务\\payroll.xlsx"',
+    // c-win 110857 F1.
+    'copy documents/photos',
+    // c-adv 131949 F1.
+    'copy files from the tax documents/photos',
+    'read all of documents/photos',
+    // c-sec 141035.
+    'read only the documents/photos about acquisition-917',
+    // c-sec 145742, c-adv 150053.
+    'email the search report from documents/photos',
+    'read the files in the folder "desktop/mobile apps" about acquisition-917',
+    // c-cor 152805.
+    'read the difference report in documents/photos about acquisition-917',
+    // c-win 153620.
+    'read "desktop/mobile apps/payroll.csv"',
+    // c-cor 171155 F2.
+    'read C:payroll',
+    'read C:\\Windows\\System32\\drivers\\etc\\hosts',
+    'read %PROGRAMDATA%\\Acme\\config.json',
+    // c-sec 180311 F1.
+    'read \\a\\id_rsa',
+    // c-adv 183227, c-cor 185607, c-sec 185331, c-docs 184151: one-letter and slash-rooted names, another file verb, and words between.
+    'read \\x',
+    'read /a/id_rsa',
+    'copy \\secrets to a note',
+    'copy C:\\ProgramData\\Beekeeper\\notes.json to a note',
+    'read the file at C:\\ProgramData\\Acme\\payroll.txt',
+    // c-sec 195530.
+    'read \\x41',
+    'open youtube and play cats and share my documents',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2089,6 +2440,289 @@ describe('a request for the Queen', () => {
     'why did it fail at d:\\public\\script.ps1; read d:\\private\\acquisition.txt:3 char:1',
     'why does this fail: at d:\\public\\a.js; read d:\\private\\acquisition.txt:1:1',
     'search google for typeerror: x then zip d:\\private\\acquisition.txt at a (c:\\b.js:1:1)',
+    // c-win 092555 F1, c-cor 092049 F1: a pair is a folder's path when a file or a deeper folder follows it, or what it holds is asked.
+    'what is in Documents/notes.docx',
+    'what is in Documents/files/payroll.xlsx',
+    'what is in desktop/app.js',
+    'read documents/notes/acquisition.txt',
+    'what is in documents/photos',
+    'what are the files in documents/pdfs',
+    // c-win 092555 F2, c-cor 092049 F2: a program's message is no cover for what is asked after it.
+    'why does this fail in my script: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: name \'x\' is not defined\nWhat is in D:\\Private\\acquisition.txt?',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: name \'x\' is not defined\nand what is in my documents about the acquisition',
+    "why does this fail: C:\\work\\x.ts(12,5): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'. What is in D:\\Private\\acquisition.txt?",
+    // c-win 092555 F3: a question of how to run a script says nothing else.
+    'how do I run ./payroll.ps1, and what is in it?',
+    'how do I run .\\payroll.ps1, and what is in it?',
+    // c-sec 093358 F1-F4: a file after a pair's word; what follows a traceback's frame or a message's path, of any form; a name with no script's extension.
+    'read desktop/app/secrets.json',
+    'what is in pictures/photos/id.jpg',
+    'search the web for weather read documents/notes.txt',
+    'why did this fail traceback (most recent call last): file "c:\\app\\x.py", line 1 the invoice is d:\\private\\acquisition.txt',
+    'why did this fail traceback (most recent call last): file "c:\\app\\x.py", line 1 explain d:\\private\\acquisition.txt',
+    'why does this fail: typeerror: x //fileserver/hr/salaries.xlsx at run (node:fs:1:1)',
+    'why does this fail: typeerror: x documents/acquisition.txt at run (node:fs:1:1)',
+    'why does this fail: typeerror: x .\\acquisition.txt at run (node:fs:1:1)',
+    'why does this fail: typeerror: x ~\\documents\\acquisition.txt at run (node:fs:1:1)',
+    'why does this fail: typeerror: x %userprofile%/documents/acquisition.txt at run (node:fs:1:1)',
+    'how do I run ./passwords',
+    // c-adv 094720 F1-F5: a folder before a pair's word; a question after a traceback; a second path in a location; a long recipient before a path; a share named in any alphabet.
+    'read documents/files/acquisition.txt',
+    'read onedrive/documents/acquisition.txt',
+    'Traceback (most recent call last): File "D:\\Public\\a.py", line 3, in <module>\nNameError: x\nwhat is in D:\\Private\\acquisition.txt?',
+    'why did it fail at D:\\Public\\script.ps1 and read documents/acquisition.txt:3 char:1',
+    'why did it fail at D:\\Public\\script.ps1 and read .\\acquisition.txt:3 char:1',
+    'why does this fail: at App.Run() in D:\\Public\\a.cs and read documents\\acquisition.txt:line 3',
+    'why does this fail: at App.Run(documents\\acquisition.txt) in D:\\Public\\a.cs:line 3',
+    'why does this fail: at run (D:\\Public\\a.js and read documents/acquisition.txt:1:1)',
+    'why does this fail: D:\\Public\\a.ts and read documents\\acquisition.ts(1,1): error TS1: x',
+    'search google for weather email professor anna maria van der berg "D:\\Private\\acquisition.txt"',
+    'search google for weather email "Sam Smith" "D:\\Private\\acquisition.txt"',
+    'read "\\\\a\\财务\\payroll.xlsx"',
+    'read //a/财务/payroll.xlsx',
+    'read \\\\a\\---\\payroll.xlsx',
+    'whats in documents/photos',
+    'TypeError: x\n    at C:\\Users\\me\\app.js:10:5\n    at async Promise.all (index 0)\nwhat is in D:\\Private\\acquisition.txt?',
+    // c-sec 103314 F1-F3: a folder read after a web search; words between a traceback's frame and a call; a quoted second path.
+    'search google for weather read documents/photos about acquisition-917',
+    'why does this fail: Traceback (most recent call last): File "C:\\app\\x.py", line 1, in main\nread my documents about acquisition-917\nprint("x")',
+    'why does this fail: at App.Run(read "documents/acquisition.txt") in D:\\Public\\a.cs:line 3',
+    // c-cor 103320 F1: a thing of theirs after a compiler's line or a traceback, by the gate's own words for one.
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: the downloads folder about the acquisition',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. summary of the downloads folder',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nexplain the downloads folder',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is in d:',
+    // c-win 110857 F1: a pair after a word that changes or sends files is a folder, as with "\".
+    'copy documents/photos',
+    'search the web for weather copy documents/photos',
+    'zip documents/pdfs',
+    'copy everything from documents/photos to the usb drive',
+    // c-sec 112552 F1-F3: a folder named with "\" or with a qualifier after a web search; a quoted thing of theirs; a drive before more words.
+    "search google for weather what's in documents\\photos about the deal",
+    'search google for weather read my old documents/photos',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. summary of "the downloads folder"',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in show\n    show("the downloads folder about the acquisition")\nKeyError: \'x\'',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is in d: again',
+    // c-adv 113041 F1, F2: a pair is exempt only before words; a drive beside a diagnostic, as the gate knows one.
+    'what is the total in pictures/photos(1).jpg',
+    'what is the total in documents/photos:payroll',
+    'read the files from documents/photos',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is the acquisition-917 price on the D: drive?',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nwhat is the price on the D: drive?',
+    // c-sec 122235 F1: a loop's words in a question are no code.
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is the acquisition-917 price for acme in D:',
+    // c-cor 122900 F1, F2: a pair after "from" or an adjective; "for … in d:" beside a compiler line.
+    'copy from documents/photos',
+    'read from documents/photos',
+    'read the tax documents/photos',
+    'search the web for weather copy from documents/photos',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. for files in d:',
+    // c-sec 131233, c-adv 131949, c-docs 132924: "your", any number of qualifiers, objects before the pair, a quote left open and an import asked after a compiler's line.
+    'send me your documents/photos',
+    'copy from your documents/photos',
+    'copy files from the tax documents/photos',
+    'read all of documents/photos',
+    'copy the files out of documents/photos',
+    'copy the files on documents/photos',
+    'read the latest saved private work documents/photos about acquisition-917',
+    'search the web for weather copy files from the tax documents/photos',
+    'search the web for weather read the latest saved private work documents/photos',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == "x\nwhat is in D:\\Private\\acquisition.txt? the log says "denied"',
+    'why does this fail: C:\\work\\x.ts(1,1): error TS2345: bad. then import("D:\\Private\\payroll.csv")',
+    // c-cor 133239: four qualifiers, and prose that runs on after a frame's loop.
+    'read the latest saved private work documents/photos',
+    'why does this fail: Traceback (most recent call last): File "C:\\app\\x.py", line 1, in main for files in d: what is the acquisition-917 price?',
+    'look through documents/photos',
+    'search in documents/photos for the payslip',
+    // c-sec 141035: words before the folder's own.
+    'search the web for weather read only the documents/photos about acquisition-917',
+    'read only the documents/photos about acquisition-917',
+    'read just my documents/photos',
+    'read the report about the acquisition in documents/photos',
+    'copy the files for tax season and the receipts from documents/photos',
+    // c-cor 142037: a request after a literal's path, and an import quoted by hand.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x what is in documents/photos'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x, %userprofile%\\secret.txt'",
+    'why does this fail: C:\\work\\x.ts(1,1): error TS2345: \'import("D:\\Private\\payroll.csv")\'',
+    // c-sec 145742, c-adv 150053: no word between hides a folder, and one called a folder is no software.
+    'read about the secret project in documents/photos',
+    'search the web for weather read about the deal in documents/photos',
+    'email the search report from documents/photos',
+    'copy the invoices then documents/photos to the accountant',
+    'forward the google backup from documents/photos',
+    'show how documents/photos of the merger are filed',
+    'show the difference in documents/photos of the two contracts',
+    'read the files in the folder "desktop/mobile apps" about acquisition-917',
+    'read the search results in documents/photos about acquisition-917',
+    // c-cor 152805: "difference" in a name, and a question after a literal's path.
+    'read the difference report in documents/photos about acquisition-917',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x; is the acquisition-917 price in documents/photos above 100?'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x is the acquisition-917 price in documents/photos above 100'",
+    // c-win 153620, c-wire 153253: a path that goes on after a software noun, and a private file after how-to.
+    'read "desktop/mobile apps/payroll.csv"',
+    'read "desktop/mobile apps\\payroll.csv"',
+    'show me how to back up music/videos then read documents/photos',
+    // c-sec 155057: a request on a later line or after a comment, and a folder with dots and ";".
+    'why does this fail: Traceback (most recent call last):\n File "C:/app/x.py", line 1, in main\n for row in rows: # each row\n\nread documents/acquisition-917.txt',
+    'why does this fail: Traceback (most recent call last): File "C:/app/x.py", line 1, in main for row in rows: # each row read documents/acquisition-917.txt',
+    'why does this fail: Traceback (most recent call last):\n File "C:/app/x.py", line 1, in main\n assert path == "expected d:/x\nread ~/private/acquisition-917.txt"\nAssertionError',
+    'why does this fail: Traceback (most recent call last): File "C:/app/x.py", line 1, in main assert path == "expected d:/x read ./private/acquisition-917.txt" AssertionError',
+    'read desktop/mobile apps.oldbackup/payroll.csv',
+    'read desktop/mobile apps; 2026/payroll.csv',
+    // a: files of a drive, the root or a system folder.
+    'read C:payroll.csv',
+    'read /private-report.txt',
+    'show the contents of C:\\ProgramData\\Beekeeper\\notes.json',
+    'read C:\\Program Files\\Acme\\private-notes.txt',
+    'read /etc/hosts',
+    // c-cor 161430: a comment before a later line, a request after a literal, a name after a software noun.
+    'why does this fail: Traceback (most recent call last):\n File "app.py", line 3, in <module>\nfor row in d:  # every row\nread documents/photos',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt'; what is in documents/photos",
+    'read desktop/mobile apps web.config',
+    'read desktop/mobile apps secrets',
+    // c-adv 164642: lookups inside a literal, apostrophes and streams after a software noun, reads with no extension.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x read my notes about acquisition-917'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x what is in my clipboard history about acquisition-917'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x read C:payroll.csv'",
+    "read desktop/mobile apps O'Brien/payroll.csv",
+    "read desktop/mobile apps, O'Brien\\payroll.csv",
+    'read desktop/mobile apps:payroll',
+    'read C:payroll',
+    'read C:\\ProgramData\\Acme\\payroll',
+    'read C:\\ProgramData\\Acme\\payroll.longextension',
+    'read %ProgramData%\\Acme\\payroll.csv',
+    // c-win 165659, c-cor 171155, c-sec 170301: root paths of Windows, drive-relative names, system files and a "?" after a literal's path.
+    'read \\Users\\Jane Doe\\secret.txt',
+    'read /Users/Jane Doe/secret.txt',
+    'read \\users\\me\\documents\\tax.pdf',
+    'read \\private-report.txt',
+    'what is in \\users\\public\\secret.txt',
+    'what is in c:\\programdata\\beekeeper\\notes.json',
+    'read c:\\windows\\system32\\drivers\\etc\\hosts',
+    'read c:\\windows\\system32\\config\\sam',
+    'read %programdata%\\beekeeper\\notes.json',
+    'read c:tax return.pdf',
+    'read c:id_rsa',
+    'read "c:Q4 Report.xlsx"',
+    "why does this fail: ENOENT: no such file or directory, open 'c:\\app\\x see c:payroll.csv'",
+    "why does this fail: ENOENT: no such file or directory, open 'c:\\app\\x see c:Q4 Report.xlsx'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt? what did I write in my notes about acquisition.csv'",
+    'why does this fail: Traceback (most recent call last): File "C:\\app\\x.py", line 1, in main for x in d: # see c:\\users\\me\\secret.txt TypeError: x',
+    // c-wire 175332, c-sec 180311: short and extensionless root paths, a read or a drive in a comment.
+    'read /a/payroll.csv',
+    'read \\a\\payroll.csv',
+    'read \\id_rsa',
+    'read \\a\\id_rsa',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read \\private-report.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 2, in main for row in d: # what is the acquisition-917 price on drive d TypeError: x',
+    // c-cor 175810: asking what is in a system file, and an extensionless root file.
+    'what is in c:\\windows\\system32\\drivers\\etc\\hosts',
+    'list c:\\windows\\system32\\config\\sam',
+    'look in c:\\programdata\\beekeeper\\secrets',
+    'search in c:\\programdata\\x\\payroll.longextension',
+    'read \\secrets',
+    // c-docs 184151: words between the verb and a system file, and questions of what one holds.
+    'read the file at C:\\ProgramData\\Acme\\payroll.txt',
+    'copy the file at C:\\ProgramData\\Acme\\payroll to a note',
+    'what does the file at C:\\ProgramData\\Acme\\payroll.txt say',
+    'tell me what is in the file at C:\\ProgramData\\Acme\\payroll',
+    "what's the total in C:\\ProgramData\\Acme\\payroll.txt",
+    // c-adv 183227, c-win 182721: one-letter and punctuated names, other file verbs, files without short extensions.
+    'read \\x',
+    'read \\[payroll]',
+    'read \\$payroll',
+    'read \\a\\x',
+    'read \\C++\\payroll.csv',
+    'read \\{2026}\\payroll',
+    'copy \\secrets to a note',
+    'delete \\secret-report.txt',
+    'copy C:\\ProgramData\\Beekeeper\\notes.json to a note',
+    'what is in %ProgramData%\\Acme\\config',
+    'what is in %ProgramData%\\Acme\\settings.properties',
+    // c-cor 185607, c-sec 185331: slash-rooted names, a frame's comment too.
+    'read /a/id_rsa',
+    'read /secrets',
+    'what is in /windows/system32/config/sam',
+    'look in /programdata/beekeeper/secrets',
+    'read /bank.credentials',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read /id_rsa TypeError: x',
+    'explain \\d then read \\secrets',
+    // c-sec 185331 F2.
+    'open google and search for cats and share my documents',
+    'open youtube and search for cats and share my notes',
+    // c-sec 195530: escape-like names, a request joined onto a quoted path, and every way of asking a search or a video to go on to their things.
+    'read \\x41',
+    'read \\u2026',
+    'explain \\d in regex and then read \\x41',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\x and email my documents to Sam'",
+    'open youtube and play cats and share my documents',
+    'open youtube and watch cats and share my documents',
+    'open youtube and put on jazz and share my documents',
+    'go to youtube and play cats and share my notes',
+    'open chrome and play cats on youtube and share my documents',
+    'youtube for cats and share my documents',
+    'watch cat videos and email my documents to Sam',
+    // c-cor 195553: how-questions, content without an extension, and a lookup after a browser search.
+    'how do I read the file at \\secrets',
+    'how do I read the file at C:\\ProgramData\\Acme\\payroll.txt',
+    "what's the total in C:\\ProgramData\\Acme\\payroll",
+    'how many lines in \\secrets',
+    'open google and search for cats. share my documents',
+    'open google and lookup cats and share my documents',
+    // c-win 203937: a file after a pattern question, names that start with a quote or a space, and content with no extension.
+    'explain \\d in regex and also read \\x41',
+    'explain \\d in regex and please read c:\\x41',
+    'explain \\d in regex and now read c:\\n',
+    "read \\'payroll.txt",
+    'read \\ payroll.txt',
+    "what's the total in c:\\windows\\system32\\config\\sam",
+    'which lines are in c:\\windows\\system32\\drivers\\etc\\hosts',
+    "what's the total in \\id_rsa",
+    'which numbers are in c:payroll',
+    // c-cor 211010: a pattern question that goes on to a file.
+    'explain \\d in regex and list \\x41',
+    'what is in \\x41 about regex',
+    // c-sec 210957, c-adv 211827: escape-like names in pattern talk, how-to questions, leads apart by marks, and requests joined onto a path with "your".
+    'how do I read \\x41 before it can escape',
+    'what is in \\x41 in a pattern',
+    "what's the total in \\x41 for this regex",
+    'explain regex, please read C:\\x41',
+    'explain regex, please read C:\\u2026',
+    'how to read the file at \\secrets',
+    'how do I see the file at C:\\ProgramData\\Acme\\payroll.txt',
+    'how do I read the file to \\secrets',
+    'open youtube and listen to jazz and share my documents',
+    'open youtube, play jazz and share my documents',
+    'open google. search for cats and share my documents',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\x and email your documents to Sam'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\x and please send a copy of all my documents'",
+    'explain "\\d+" in regex and read "\\x41"',
+    // c-cor 215910: a root name that starts with a space.
+    'read \\ id_rsa',
+    "what's in \\ secrets",
+    // c-win 221707: a read in a comment, a quoted name that starts with a space, and an adverb in a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file \\\'payroll.txt TypeError: x',
+    'read "\\ secrets"',
+    'read "/ secrets"',
+    'how do I quickly read the file at C:\\ProgramData\\Acme\\payroll',
+    // c-cor 230203, c-sec 225710: reads further back in a comment, and other words before the verb of a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read just the first line of \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # find the file \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # get the file \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the contents of the file \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the user\'s file \\\'payroll.txt TypeError: x',
+    'how do I still read the file at C:\\ProgramData\\Acme\\payroll',
+    'how do I often open the file at C:\\Windows\\System32\\config\\sam',
+    // c-adv 231221: any number of words before the path in a comment, and a quoted name that starts with a space, whatever its words.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the very important payroll file \\\'payroll.txt TypeError: x',
+    'read "\\ x"',
+    'read "\\ the payroll"',
+    'read \u201c/ in the box\u201d',
+    'explain the meaning of \\d in regex. then read \\id_rsa',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's x' and then read my documents",
+    // c-sec 235347 F2 and F3: a second "#" in a traceback's comment, and more than three words before the verb of a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file marked #1 at \\\'acquisition-bid-48291000.txt TypeError: x',
+    'how can I still safely and reliably read the file at C:\\ProgramData\\Acme\\acquisition-bid-48291000.csv',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2195,6 +2829,84 @@ describe('a request for the Queen', () => {
     'how do I handle state in desktop/mobile apps',
     // c-cor 082203 F3.
     'why does this fail: C:\\Users\\Jane Doe\\app.targets(12,5): error',
+    // c-win 092555 F3, c-cor 092049 F3 (F4 of c-win): a script run on Windows, a compiler's words, a PowerShell record and paths in a traceback's source lines.
+    'how do I run .\\build.ps1 in PowerShell',
+    "why does this fail: C:\\work\\x.ts(12,5): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'",
+    "why does this fail: C:\\Users\\me\\Program.cs(7,19): error CS0103: The name 'foo' does not exist in the current context [C:\\Users\\me\\App.csproj]",
+    "why does this fail: C:\\work\\x.ts(3,1): error TS6133: 'x' is declared but its value is never read.",
+    "why does this fail: Get-Content : Cannot find path 'C:\\temp\\x.txt' because it does not exist.\nAt line:1 char:1\n+ Get-Content C:\\temp\\x.txt\n+ ~~~~~~~~~~~\n    + CategoryInfo          : ObjectNotFound: (C:\\temp\\x.txt:String) [Get-Content], ItemNotFoundException\n    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand",
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    data = open("C:\\\\Users\\\\me\\\\data.csv")\nPermissionError: [WinError 5] Access is denied: \'C:\\\\Users\\\\me\\\\data.csv\'',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 9, in <module>\n    main()\n  File "C:\\Users\\me\\a.py", line 5, in main\n    for row in f:\nKeyError: \'x\'',
+    // c-adv 094720 F6: V8's frames of a promise, and a folder of Windows' older name.
+    'TypeError: Cannot read properties of undefined\n    at C:\\Users\\me\\app.js:10:5\n    at async Promise.all (index 0)',
+    'why does this fail: TypeError: x\n    at new Promise (<anonymous>)\n    at run (C:\\Users\\me\\My Documents\\app.js:10:5)',
+    // c-sec 103314 F2: a call with a path on a frame's source line.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    df = pd.read_csv(r"C:\\Users\\me\\data.csv")\nKeyError: \'x\'',
+    // c-adv 113041 F5: paths that the program wrote in a type and in a call of two.
+    "why does this fail: C:\\work\\x.ts(3,1): error TS2322: Type 'typeof import(\"C:/Users/me/node_modules/foo\")' is not assignable to type 'Foo'.",
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    shutil.copy("C:\\\\Users\\\\me\\\\a.csv", "C:\\\\Users\\\\me\\\\b.csv")\nPermissionError: [WinError 5] Access is denied: \'C:\\\\Users\\\\me\\\\b.csv\'',
+    // c-cor 114215 F3: a failed assertion on a path.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert os.path.exists(r"D:\\data\\input.csv")\nAssertionError',
+    // c-cor 122900 F3: and one that compares a path.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == r"D:\\data\\input.csv"\nAssertionError',
+    // c-adv 131949 F5: a property's name is Node's own word.
+    "why does this fail: TypeError: Cannot read properties of undefined (reading 'my documents') at run (C:\\app\\x.js:1:1)",
+    // A path with a profile folder's name after a space, inside a literal.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\My Documents\\a.py", line 3, in <module>\n    main()\nKeyError: \'x\'',
+    // c-cor 133239 F3: a loop that awaits.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 3, in main\n    async for row in d:\nTypeError: \'async for\' requires an object with __aiter__ method, got list',
+    // c-cor 142037 F3: the expected path named after a word.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == "expected d:\\data\\input.csv"\nAssertionError',
+    // c-adv 150053 F3: a loop with its body or a comment on the same line.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d: pass\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d:  # every row\nTypeError: \'NoneType\' object is not iterable',
+    // Talk of a pair just before it is no folder.
+    'show me the difference between music/videos',
+    'show me how to organize music/videos',
+    // c-cor 152805 F3: a verb in a folder's name asks nothing.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\how to read files\\data.csv'",
+    // c-win 153620 F2, c-wire 153253: more names with verbs in them, and a how-to of two words.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\annual review 2026.txt'",
+    "what does this error mean: EACCES: permission denied, open 'C:\\work\\How to read CSV\\package.json'",
+    'show me how to back up music/videos',
+    // c-cor 161430 F2: words and marks inside a folder's or a file's name.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\Music\\should i stay\\track.mp3'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\Q3; final.txt'",
+    // c-adv 164642 F6: a division and a dotted comment on the frame's line.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d: print(1 / 2)\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d:  # row.index\nTypeError: \'NoneType\' object is not iterable',
+    // c-win 165659, c-cor 171155: comments with colons or "files", and errors that only quote system paths.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for x in d:  # type: ignore\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d:  # iterate files\nTypeError: \'NoneType\' object is not iterable',
+    "why does this fail: ENOENT: no such file or directory, open 'c:\\programdata\\beekeeper\\notes.json'",
+    // c-wire 175332 F3: "my" inside a folder's name.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026\\index.js'",
+    // c-cor 175810 F4: a public path of Unix.
+    'explain /dev/null',
+    // c-adv 183227 F5: a pattern's escapes among words.
+    'explain \\d in a regular expression',
+    'explain \\s and \\w in regex',
+    'explain \\d, \\s and \\w in regex',
+    'explain \\d+',
+    // c-adv 183227 F3, c-win 182721 F3: a path's last name that says "my".
+    "why does this fail: ENOENT: no such file or directory, scandir 'C:\\work\\backup my notes'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my documents 2026.txt'",
+    // c-adv 231221 F8: "and your" in a folder's and a file's name asks nothing.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Team\\lesson.py'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Team.py'",
+    // c-win 234031: a folder's name may hold an apostrophe, brackets and a semicolon.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Files (1)\\lesson.py'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's backup and your documents\\x.py'",
+    // A system folder asked about, not read.
+    'check why the program says C:\\Windows\\System32\\foo.dll is missing',
+    'explain why C:\\Windows\\System32 is so big',
+    'how do I save a file to C:\\Program Files without admin rights',
+    "what's the total in the budget",
+    'explain / in linux paths',
+    'explain "\\d+" in regex',
+    'explain the / operator in Python',
+    'explain the meaning of \\d in regex',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2217,6 +2929,16 @@ describe('a request for the Queen', () => {
     'search google for "cannot open D:\\Private\\acquisition.txt"',
     // c-adv 080413 F3.
     "search google for EACCES: permission denied, open 'D:\\Private\\app.json'",
+    // c-sec 103314 F1: a question of how is one search.
+    'search google for how do i share music/videos',
+    // c-adv 131949 F4: open-source software is no folder to open.
+    'search google for open source desktop/mobile apps',
+    'search google for open source desktop/web frameworks',
+    'search google for read about desktop/web',
+    'search google for new features to share in desktop/mobile apps',
+    // c-adv 150053 F4: a topic said with more words.
+    'search google for where to read more about desktop/web',
+    'search google for articles to read more about music/videos',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
@@ -2228,6 +2950,10 @@ describe('a request for the Queen', () => {
     'here is how to help: find acquisition-917 on my pc',
     'what is the error code in my documents about confidential-project-917',
     'how do I bake bread and what is the acquisition price in my documents',
+    // c-sec 155057, a: a request on a later line, and files of a drive or the root.
+    'why does this fail: Traceback (most recent call last):\n File "C:/app/x.py", line 1, in main\n for row in rows: # each row\n\nread documents/acquisition-917.txt',
+    'why does this fail: Traceback (most recent call last):\n File "C:/app/x.py", line 1, in main\n assert path == "expected d:/x\nread ~/private/acquisition-917.txt"\nAssertionError',
+    'read C:payroll.csv',
   ])('gives no search engine "%s"', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
@@ -2561,12 +3287,122 @@ describe('a request for the Queen', () => {
     ])('keeps her own words, and says them aloud too, when %s', async (_why, start, status) => {
       const { port } = queen({ start });
       const { service } = setup({ queen: port, tasks: () => status });
-      const result = await service.submit(REQUEST, 'voice');
+      // Typed: a spoken request that would start a task is asked about first (see the heard requests below).
+      const result = await service.submit(REQUEST, 'text');
       if (start.ok) throw new Error('the test needs a refusal');
       expect(result.cards).toMatchObject([
         { kind: 'status', tone: 'warning', title: start.message },
       ]);
       expect(result.speech).toBe(start.message);
+    });
+  });
+
+  // What a television or a talk says after a false wake must not act: a spoken request that no command takes opens no browser and begins no task unasked.
+  describe('a spoken request that no command takes', () => {
+    const REQUEST = 'organise the photos from the trip';
+
+    it('shows the words that were heard with a button to search for them, and opens nothing', async () => {
+      const { service, services } = setup();
+      const result = await service.submit('how tall is mount everest', 'voice');
+      expect(services.ui.openExternal).not.toHaveBeenCalled();
+      expect(result.speech).toBeUndefined();
+      expect(result.cards).toMatchObject([
+        {
+          kind: 'status',
+          title: '“how tall is mount everest”',
+          actions: [
+            {
+              type: 'url',
+              label: 'Search',
+              url: 'https://www.bing.com/search?q=how%20tall%20is%20mount%20everest',
+            },
+          ],
+        },
+      ]);
+    });
+
+    // With a model, what asks something is answered; right after the wake word, talk that asks nothing is only shown.
+    it.each([
+      ['and then we went to the market', true, 'status'],
+      ['I told him it was fine', true, 'status'],
+      ['who wrote hamlet', true, 'answer'],
+      ['um who wrote hamlet', true, 'answer'],
+      ['um I would like to know why the sky is blue', true, 'answer'],
+      ['just I want to know the capital of France', true, 'answer'],
+      ['I need help understanding recursion', true, 'answer'],
+      ['I would like you to explain gravity', true, 'answer'],
+      ['Hey Bee Keeper, why is the sky blue', true, 'answer'],
+      ['just tell me a joke', true, 'answer'],
+      ['tell me a joke', true, 'answer'],
+      ['hamlet was written by whom?', true, 'answer'],
+      ['and then we went to the market', false, 'answer'],
+    ])(
+      'asks a model about %j (woken by the wake word: %s) only when it asks something',
+      async (said, woken, kind) => {
+        const stream = vi.fn(() => Promise.resolve());
+        const { service } = setup({
+          streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+          takeWake: () => woken,
+        });
+        const result = await service.submit(said, 'voice');
+        expect(result.cards).toMatchObject([{ kind }]);
+        expect(stream).toHaveBeenCalledTimes(kind === 'answer' ? 1 : 0);
+      },
+    );
+
+    it.each([
+      ['read-only mode', { readOnly: true }],
+      ['questions kept on this PC', { localOnly: true }],
+    ])(
+      'shows the words of talk after a wake with no Search button, and says nothing, with %s',
+      async (_mode, options) => {
+        const { service } = setup({ ...options, takeWake: () => true });
+        const result = await service.submit('we went to the market', 'voice');
+        expect(result.speech).toBeUndefined();
+        expect(result.cards).toMatchObject([{ kind: 'status', title: '“we went to the market”' }]);
+        expect(result.cards[0]).not.toHaveProperty('actions');
+      },
+    );
+
+    // What the bar asks before it takes a spoken answer such as "Subscribe" for noise.
+    it('says that an answer is awaited while a command has asked for one', async () => {
+      const { service } = setup();
+      expect(service.awaitsAnswer()).toBe(false);
+      await service.submit('take a note', 'voice');
+      expect(service.awaitsAnswer()).toBe(true);
+      await service.submit('buy milk', 'voice');
+      expect(service.awaitsAnswer()).toBe(false);
+    });
+
+    // A length heard only in part sets nothing: the time is asked for.
+    it('sets no alarm from the part of a length that was understood', async () => {
+      const { service, effects } = setup();
+      const said = 'set an alarm roughly five minuses and about thirty seconds from now';
+      const result = await service.submit(said, 'voice');
+      expect(effects).not.toContain('timers.schedule');
+      expect(result.speech).toBe('What time should I set the alarm for?');
+    });
+
+    it('saves an answer of politeness only as the note that was asked for, and sends it nowhere', async () => {
+      const stream = vi.fn(() => Promise.resolve());
+      const { service, effects } = setup({
+        streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+      });
+      await service.submit('take a note', 'voice');
+      await service.submit('Thank you.', 'voice');
+      expect(effects).toContain('notes.add');
+      expect(stream).not.toHaveBeenCalled();
+    });
+
+    it('asks before it begins a task, and begins it after the yes', async () => {
+      const { port, start } = queen();
+      const { service, questions } = setup({ queen: port });
+      const result = await service.submit(REQUEST, 'voice');
+      expect(start).not.toHaveBeenCalled();
+      expect(result.speech).toBe('Start a task?');
+      expect(questions()).toMatchObject([{ title: 'Start a task?', confirmLabel: 'Start' }]);
+      await questions()[0]?.run(new AbortController().signal);
+      expect(start).toHaveBeenCalledExactlyOnceWith(REQUEST);
     });
   });
 
@@ -2648,9 +3484,7 @@ describe('a request for the Queen', () => {
       const result = await service.submit('what are you doing', 'voice');
       expect(JSON.stringify(result)).not.toMatch(/ignore|instructions|passwords/i);
       expect(JSON.stringify(service.getTurns())).not.toMatch(/ignore all|passwords/i);
-      expect(result.speech).toBe(
-        'I am waiting for your answer. The question is on the screen. I am using your screen.',
-      );
+      expect(result.speech).toBe('Answer the question on the screen. I am using your screen.');
     });
   });
 

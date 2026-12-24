@@ -27,6 +27,28 @@ function card(title: string): HTMLElement {
 }
 
 describe('AI section: keys', () => {
+  // c-docs e18f05a..373a55d F1: a key does leave this PC, to the service that it belongs to.
+  it('does not say that the keys stay on this PC, with a cloud model that needs one', async () => {
+    const { h } = await mount((view) => {
+      view.ai.llmProviders = [
+        {
+          id: 'openai',
+          label: 'OpenAI',
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-4o-mini',
+          tier: 'fast',
+          tools: true,
+          vision: true,
+          price: null,
+          enabled: true,
+        },
+      ];
+    });
+    const keys = screen.getByText('Keys are stored encrypted and sent only to their service.');
+    expect(keys).not.toHaveTextContent(/stay on this PC|never leave/);
+    h.stop();
+  });
+
   it('shows only the masked hint of a stored key, never an input holding it', async () => {
     const { h, container } = await mount((view) => {
       view.secrets.speechKey = HINT;

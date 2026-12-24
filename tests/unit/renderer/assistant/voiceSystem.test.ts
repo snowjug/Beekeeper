@@ -243,6 +243,8 @@ interface BootOptions {
   barge?: BargeSupport;
   /** A live conversation that the page can hold; none: it cannot. */
   live?: (handlers: LiveLoopHandlers) => LiveLoop;
+  /** Closes a bar that the wake word opened for nothing. */
+  dismiss?: () => void;
 }
 
 /** The voice system on a fake bridge, a fake microphone that opens when the test says so, and frames that run when it says so. */
@@ -285,6 +287,7 @@ async function boot(options: BootOptions = {}) {
     answer,
     ...(options.barge === undefined ? {} : { barge: options.barge }),
     ...(options.live === undefined ? {} : { live: options.live }),
+    ...(options.dismiss === undefined ? {} : { dismiss: options.dismiss }),
   });
   systems.push(system);
   await settle();
@@ -552,6 +555,61 @@ describe('the voice system: an ordinary turn', () => {
     expect(recognition().finish).not.toHaveBeenCalled();
     expect(bed.submit).not.toHaveBeenCalled();
     expect(store().notice).toBeNull();
+  });
+});
+
+// A wake can be false (a sound, a television): a bar that it opened for nothing goes away again without a word.
+describe('the voice system: a capture that the wake word started and that heard no request', () => {
+  const wakeUp = async () => {
+    const dismiss = vi.fn();
+    const bed = await boot({ dismiss });
+    const started = bed.hooks.startListening('wake');
+    await settle();
+    const mic = bed.open();
+    await started;
+    return { ...bed, dismiss, mic };
+  };
+
+  it('closes the bar when nothing was said, and says nothing', async () => {
+    const bed = await wakeUp();
+    bed.frames.run(80);
+    await settle();
+    expect(bed.dismiss).toHaveBeenCalledOnce();
+    expect(store().notice).toBeNull();
+  });
+
+  it.each(['[Music]', 'Thank you.', 'Thanks for watching!'])(
+    'closes the bar when only %j was made of it, and sends nothing',
+    async (made) => {
+      const bed = await wakeUp();
+      bed.utter(bed.mic);
+      recognition().decoded(made);
+      await settle();
+      expect(bed.submit).not.toHaveBeenCalled();
+      expect(bed.dismiss).toHaveBeenCalledOnce();
+      expect(store().notice).toBeNull();
+    },
+  );
+
+  it('sends a request that was said', async () => {
+    const bed = await wakeUp();
+    bed.utter(bed.mic);
+    recognition().decoded('open notepad');
+    await settle();
+    expect(bed.submit).toHaveBeenCalledWith('open notepad', expect.any(Function));
+    expect(bed.dismiss).not.toHaveBeenCalled();
+  });
+
+  it('keeps the bar that the hotkey opened, and says that nothing was heard', async () => {
+    const dismiss = vi.fn();
+    const bed = await boot({ dismiss });
+    const mic = await bed.listen();
+    bed.utter(mic);
+    recognition().decoded('[Music]');
+    await settle();
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(store().notice?.text).toBe("I didn't hear anything. Try again, or type your request.");
   });
 });
 
@@ -5205,6 +5263,13 @@ describe('the voice system: the answer to the question of a task', () => {
     expect(store().conversation).toBe(false);
     // One capture, whatever the answer was: the microphone is not opened again.
     expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an answer that a command asked for, although noise is taken for it: "Subscribe" as the text of a note', async () => {
+    const bed = await boot({ handlers: { 'assistant:awaitsAnswer': () => true } });
+    const mic = await bed.listen();
+    await say(bed, mic, 0, 'Subscribe');
+    expect(bed.submit).toHaveBeenCalledWith('Subscribe', expect.any(Function));
   });
 
   it('makes the recognizer of the capture for a question one that keeps a short answer, and the recognizer of a request one that does not (c-cor 062026 F5)', async () => {

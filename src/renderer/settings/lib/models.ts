@@ -27,8 +27,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     key: 'ollama',
     title: 'Ollama (on this PC)',
-    description:
-      'A model that runs on this PC with Ollama. Nothing leaves it, and no key is needed.',
+    description: 'Runs on this PC with Ollama. No key needed.',
     baseUrl: 'http://localhost:11434/v1',
     model: 'llama3.2',
     tier: 'fast',
@@ -37,7 +36,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     key: 'lmstudio',
     title: 'LM Studio (on this PC)',
-    description: 'A model that runs on this PC with LM Studio’s local server. No key is needed.',
+    description: 'Runs on this PC with LM Studio. No key needed.',
     baseUrl: 'http://localhost:1234/v1',
     model: 'local-model',
     tier: 'fast',
@@ -46,7 +45,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     key: 'openai',
     title: 'OpenAI',
-    description: 'OpenAI’s own service, with your own key. Questions are sent to OpenAI.',
+    description: 'Your key. Questions are sent to OpenAI.',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
     tier: 'fast',
@@ -55,7 +54,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     key: 'other',
     title: 'Another server',
-    description: 'Any service or server that speaks the OpenAI chat protocol.',
+    description: 'Any OpenAI-compatible server.',
     baseUrl: 'https://example.com/v1',
     model: 'model',
     tier: 'balanced',

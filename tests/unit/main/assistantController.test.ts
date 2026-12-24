@@ -9,11 +9,14 @@ const display = {
   scaleFactor: 1.5,
 };
 
+const getDisplayMatching = vi.fn(() => display);
+
 vi.mock('electron', () => ({
   screen: {
     getAllDisplays: () => [display],
     getCursorScreenPoint: () => ({ x: 10, y: 10 }),
     getPrimaryDisplay: () => display,
+    getDisplayMatching,
   },
 }));
 
@@ -64,6 +67,28 @@ describe('AssistantController', () => {
     expect(visibility).toEqual([true]);
   });
 
+  it('knows the screen that the bar is on while it is up, and says so when it is put there or moved', () => {
+    const { controller, win } = setup();
+    const placed = vi.fn();
+    controller.onPlaced(placed);
+    expect(controller.display()).toBeNull();
+    controller.show({ listen: true, source: 'wake' });
+    expect(controller.display()).toBe(display);
+    expect(getDisplayMatching).toHaveBeenLastCalledWith(win.getBounds());
+    expect(placed).toHaveBeenLastCalledWith(display);
+    // Shown again (a timer rings), moved by the user, and put back after the screens changed: the glow follows each.
+    placed.mockClear();
+    controller.show({ listen: false, source: 'api' });
+    win.emit('move');
+    controller.reposition();
+    expect(placed).toHaveBeenCalledTimes(3);
+    controller.hide('api');
+    placed.mockClear();
+    win.emit('move');
+    expect(controller.display()).toBeNull();
+    expect(placed).not.toHaveBeenCalled();
+  });
+
   it('hides in two steps: the renderer animates out, the window hides on acknowledgement', () => {
     const { controller, win, send, visibility } = setup();
     controller.show({ listen: false, source: 'api' });
@@ -81,6 +106,16 @@ describe('AssistantController', () => {
     controller.hide('api');
     vi.advanceTimersByTime(800);
     expect(win.hide).toHaveBeenCalledOnce();
+  });
+
+  it('says once that the wake word opened the bar, for the request that follows it', () => {
+    const { controller } = setup();
+    controller.show({ listen: true, source: 'wake' });
+    expect(controller.takeWake()).toBe(true);
+    expect(controller.takeWake()).toBe(false);
+    controller.hide('api');
+    controller.show({ listen: true, source: 'hotkey' });
+    expect(controller.takeWake()).toBe(false);
   });
 
   it('keeps the bar when it is shown again before the exit animation ends', () => {
