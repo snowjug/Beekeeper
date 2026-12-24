@@ -456,6 +456,29 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
     output("wmctrl", &["-i", "-a", &window.id]).map(|_| ())
 }
 
+/// GNOME's colour scheme, which its apps follow.
+pub(crate) fn set_dark_mode(_: &SystemPlatform, dark: Option<bool>) -> Result<bool, SystemError> {
+    const SCHEMA: &str = "org.gnome.desktop.interface";
+    let failed = || unsupported("The theme can't be changed on this desktop yet.");
+    let dark = match dark {
+        Some(dark) => dark,
+        None => {
+            let now = run("gsettings", &["get", SCHEMA, "color-scheme"], TIMEOUT)?;
+            if !now.success {
+                return Err(failed());
+            }
+            !now.stdout.contains("dark")
+        }
+    };
+    let scheme = if dark { "prefer-dark" } else { "default" };
+    let set = run(
+        "gsettings",
+        &["set", SCHEMA, "color-scheme", scheme],
+        TIMEOUT,
+    )?;
+    if set.success { Ok(dark) } else { Err(failed()) }
+}
+
 pub(crate) fn lock() -> Result<(), SystemError> {
     for (program, args) in [
         ("loginctl", &["lock-session"][..]),

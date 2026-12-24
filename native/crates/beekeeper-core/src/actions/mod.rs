@@ -1,6 +1,7 @@
 //! What a request comes to: the cards the bar shows and the words it says, as the app's commands answer
 //! (`src/main/commands`, `assistantService.submit`). The operating system is behind `Platform`.
 
+mod answers;
 mod calc;
 mod close;
 mod confirm;
@@ -11,6 +12,7 @@ mod open;
 mod platform;
 mod scheduled;
 mod screenshot;
+mod steps;
 mod stops;
 mod store;
 mod system;
@@ -23,7 +25,7 @@ pub use confirm::{Confirmations, Pending, confirm};
 pub use notes::{Note, NoteBook};
 pub use platform::{
     Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
-    Volume,
+    SystemInfo, Volume,
 };
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
@@ -95,6 +97,8 @@ pub struct Run<'a> {
     pub confirms: &'a Mutex<Confirmations>,
     /// Ended by Esc, "stop" or a newer request.
     pub ticket: &'a Ticket,
+    /// The text of the last answer that had one, which "repeat that" and "copy that" mean.
+    pub last_answer: Option<String>,
 }
 
 impl Run<'_> {
@@ -282,6 +286,8 @@ pub struct Machine<'a> {
     pub notes: &'a Mutex<NoteBook>,
     /// The latest requests, the newest last, which a follow-up answers.
     pub turns: &'a Mutex<Vec<Turn>>,
+    /// The text of the last answer that had one, with the number of its request.
+    pub last_answer: &'a Mutex<Option<(u64, String)>>,
     /// Writes what changed of the timers and notes; false when some of it is not on the disk.
     pub save: &'a dyn Fn() -> bool,
     /// Read-only mode as the settings are now: it may be switched on while a request waits.
@@ -316,6 +322,9 @@ impl Machine<'_> {
             notes: self.notes,
             confirms: self.confirms,
             ticket: self.ticket,
+            last_answer: lock(self.last_answer)
+                .as_ref()
+                .map(|(_, text)| text.clone()),
         }
     }
 
@@ -347,14 +356,38 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         heard: source == "voice",
         turns: &turns,
     };
-    let intent = commands::parse(text, &context);
+    let mut intent = commands::parse(text, &context);
     let read_only_at_start = settings["guardian"]["readOnly"] == true;
     let read_only = || read_only_at_start || (machine.read_only_now)();
     let run = machine.run(&context, &read_only, settings);
+    // "search for cats and close Discord" does both.
+    let two = steps::search_and_step(text, intent.as_ref(), &context)
+        .filter(|compound| compound.is_meant(&run));
     let before = machine.revisions();
-    let mut outcome = answer(text, intent.as_ref(), &run);
+    // A button of a question that is gone ("open" and an app's key) is never searched for.
+    let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
+    let mut outcome = match &two {
+        Some(compound) => steps::search_then_step(text, compound, &run),
+        None if expired => open::expired_choice(&run),
+        None => answer(text, intent.as_ref(), &run),
+    };
+    // The turn is the step's: it may have asked a question, and what it did (a note) may be for this PC alone.
+    if let Some(compound) = two {
+        intent = Some(compound.step);
+    }
     if !machine.keep(before) {
         outcome = run.not_saved(outcome);
+    }
+    // What "repeat that" and "copy that" mean from now on: an answer that holds something private leaves nothing.
+    let private = outcome.cards.iter().any(|card| card["sensitive"] == true);
+    let said = answer_text(&outcome.cards);
+    if private || said.is_some() {
+        let request = machine.ticket.number();
+        let mut last = lock(machine.last_answer);
+        // A slow answer that ends after a later request's does not become the last.
+        if last.as_ref().is_none_or(|(earlier, _)| *earlier <= request) {
+            *last = Some((request, said.filter(|_| !private).unwrap_or_default()));
+        }
     }
     let turn = Turn {
         command_id: intent.as_ref().map(|intent| intent.id.to_string()),
@@ -376,6 +409,21 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
 /// A lock that a panic elsewhere cannot make unusable.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What "copy that" means after these cards (`answerTextOf`): a card's text to copy, or an answer's words.
+fn answer_text(cards: &[Value]) -> Option<String> {
+    cards.iter().find_map(|card| {
+        let text = |name: &str| card[name].as_str().filter(|text| !text.is_empty());
+        text("copyText")
+            .or_else(|| {
+                text("markdown").filter(|markdown| {
+                    !js_trim(markdown).is_empty()
+                        && matches!(card["kind"].as_str(), Some("text" | "answer"))
+                })
+            })
+            .map(str::to_string)
+    })
 }
 
 /// "1 note", "2 notes".
@@ -435,13 +483,17 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     match intent.id {
         "datetime" => info::datetime(slots, run),
         "battery" => info::battery(slots, run),
+        "system-info" => info::system_info(slots, run),
         "calculate" => calc::calculate(slots, run),
         "convert" => calc::convert(slots, run),
         "weather" => weather::weather(slots, run),
         "volume" => system::volume(slots, run),
         "brightness" => system::brightness(slots, run),
         "lock" => system::lock(run),
+        "dark-mode" => system::dark_mode(slots, run),
         "dictate" => system::dictate(run),
+        "repeat" => answers::repeat(run),
+        "copy-that" => answers::copy_that(run),
         "stop" => {
             run.ticket.stop_all();
             lock(run.confirms).cancel(None);

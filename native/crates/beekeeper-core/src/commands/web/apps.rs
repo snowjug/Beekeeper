@@ -248,12 +248,39 @@ fn after_question(query: &str, said: &str, context: &Context) -> Value {
     }
 }
 
-/// A button of the last question ("open" and an offered app's key) is that choice, before any rule about names and any
-/// other command reads the words: "open settings" may name the Settings app that was offered.
+/// A button of a question ("open" and an offered app's key) is that choice, before any rule about names and any other
+/// command reads the words: "open settings" may name the Settings app that was offered. A button of an earlier question,
+/// which other requests followed, still means what it offered while that is recent.
 pub(crate) fn offered_choice(input: &Input, context: &Context) -> Option<Found> {
     let said = match_leading_verb(&input.text, &OPEN_VERBS)?.rest;
-    let slots = after_question(&clean_open_query(&said), &said, context);
-    (slots["pick"] == said.as_str()).then_some(Found { score: 1.0, slots })
+    let query = clean_open_query(&said);
+    let slots = after_question(&query, &said, context);
+    if slots["pick"] == said.as_str() {
+        return Some(Found { score: 1.0, slots });
+    }
+    let asked = offer_of(&said, context)?
+        .context
+        .get("chooseFrom")?
+        .get("query")?
+        .clone();
+    Some(Found {
+        score: 1.0,
+        slots: json!({ "query": query, "from": asked, "pick": said }),
+    })
+}
+
+/// The latest recent question that offered an app of this key.
+pub(crate) fn offer_of<'t>(key: &str, context: &Context<'t>) -> Option<&'t Turn> {
+    context.turns.iter().rev().find(|turn| {
+        context.now - turn.at <= QUESTION_WINDOW_MS
+            && asked_by_open_app(turn)
+            && turn
+                .context
+                .get("chooseFrom")
+                .and_then(|offered| offered.get("keys"))
+                .and_then(Value::as_array)
+                .is_some_and(|keys| keys.iter().any(|offered| offered == key))
+    })
 }
 
 pub fn open_app(input: &Input, context: &Context) -> Option<Found> {

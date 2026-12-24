@@ -213,7 +213,7 @@ const MODIFIERS: [&str; 10] = [
 ];
 
 /// Prepositions before a time, which join a misheard length that was said as a time to it ("5 minuses at 6 pm").
-const TIME_PREPOSITIONS: [&str; 7] = ["for", "in", "after", "at", "by", "on", "within"];
+const TIME_PREPOSITIONS: [&str; 9] = ["for", "in", "after", "at", "by", "on", "within", "of", "to"];
 
 /// The words before a misheard length that say it was said as a time and not as a thing ("buy 3 mints").
 const BEFORE_A_TIME: [&str; 9] = [
@@ -230,17 +230,31 @@ fn is_quantity_word(words: &[String], index: usize) -> bool {
     is_numberish(word) || fraction(word).is_some() || JOINERS.contains(&word)
 }
 
+/// How a length that was heard off was said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Heard {
+    /// As a time ("for 5 minuses", "roughly 5 minuses").
+    Time,
+    /// It opens the words that follow "remind me", and may be their subject ("two tours at 6 pm") or a time ("five
+    /// minuses about thirty seconds").
+    Opening,
+    /// Such words that "about" makes a subject ("about two tours").
+    Topic,
+    /// Anything else ("buy 3 mints").
+    Thing,
+}
+
 /// The words from `start` to `end` of a length that was heard off.
 pub(super) struct Misheard {
     start: usize,
     end: usize,
-    /// Said as a time ("for 5 minuses") and not as a thing ("3 mints", "about two tours").
-    timed: bool,
+    kind: Heard,
 }
 
 /// The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a
-/// minuet and a half"). Only what was heard is read so.
-pub(super) fn misheard_lengths(words: &[String]) -> Vec<Misheard> {
+/// minuet and a half"). Only what was heard is read so. `subjects`: the words may go on to say what a reminder is
+/// about.
+pub(super) fn misheard_lengths(words: &[String], subjects: bool) -> Vec<Misheard> {
     if !reads_exactly() {
         return Vec::new();
     }
@@ -258,21 +272,34 @@ pub(super) fn misheard_lengths(words: &[String]) -> Vec<Misheard> {
                 return None;
             }
             let mut after = start;
+            let mut about = false;
             while JOINERS.contains(&word_before(words, after))
                 || MODIFIERS.contains(&word_before(words, after))
             {
+                about |= word_before(words, after) == "about";
                 after -= 1;
             }
             let said = word_before(words, after);
             // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes
             // and 30 minuses").
             let finished = unit_ms(said).is_some() || said == "am" || said == "pm";
-            let timed = start == 0
-                || BEFORE_A_TIME.contains(&said)
+            // "a timer of 5 minuses" or "to 5 minuses" is a time; after "remind me", "of two tours" is its subject.
+            let cued = BEFORE_A_TIME.contains(&said)
+                || (!subjects && (said == "of" || said == "to"))
                 || (finished
                     && words[after..index]
                         .iter()
                         .any(|part| JOINERS.contains(&part.as_str())));
+            let opens = after == 0;
+            let kind = if cued || (opens && !subjects) {
+                Heard::Time
+            } else if !opens {
+                Heard::Thing
+            } else if about {
+                Heard::Topic
+            } else {
+                Heard::Opening
+            };
             // "a minuet and a half", "plus a quarter": the fraction that follows the unit is part of it.
             let mut next = index + 1;
             while JOINERS.contains(&word_at(words, next)) || is_article(word_at(words, next)) {
@@ -282,7 +309,7 @@ pub(super) fn misheard_lengths(words: &[String]) -> Vec<Misheard> {
                 Some(_) => next + 1,
                 None => index + 1,
             };
-            Some(Misheard { start, end, timed })
+            Some(Misheard { start, end, kind })
         })
         .collect()
 }
@@ -290,7 +317,7 @@ pub(super) fn misheard_lengths(words: &[String]) -> Vec<Misheard> {
 /// Whether the length or time at the words from `start` to `end` was heard only in part: a misheard length lies in it,
 /// or joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds", "for 5 minuses at 6 pm"). No part of it is
 /// taken then, as any part may be wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints",
-/// "in 10 minutes for a mint") is no part of it.
+/// "in 10 minutes for a mint", "about two tours around 6 pm") is no part of it.
 pub(super) fn half_heard(
     misheard: &[Misheard],
     words: &[String],
@@ -307,22 +334,35 @@ pub(super) fn half_heard(
         } else {
             &words[end..length.start]
         };
-        // A lone "at" or "for" joins only what comes after the misheard length; before it, "and" or "or" has to say so.
-        let joins = before || between.iter().any(|word| JOINERS.contains(&word.as_str()));
+        let and = between.iter().any(|word| JOINERS.contains(&word.as_str()));
+        // "About" and its like join a time, and words that open "remind me" unless they are its topic. A lone "at" or
+        // "for" joins only a time, to what comes after it.
+        let modified = matches!(length.kind, Heard::Time | Heard::Opening) || and;
+        let prepositioned = (length.kind == Heard::Time && before) || and;
         between.iter().all(|word| {
             let word = word.as_str();
             JOINERS.contains(&word)
-                || (length.timed
-                    && (MODIFIERS.contains(&word) || (joins && TIME_PREPOSITIONS.contains(&word))))
+                || (length.kind != Heard::Thing
+                    && ((modified && MODIFIERS.contains(&word))
+                        || (prepositioned && TIME_PREPOSITIONS.contains(&word))))
         })
     })
 }
 
 /// The first duration at or after token `from`.
 pub fn find_duration(tokens: &[String], from: usize) -> Option<DurationMatch> {
+    find_duration_in(tokens, from, false)
+}
+
+/// `find_duration`; `subjects` as in `misheard_lengths`.
+pub(crate) fn find_duration_in(
+    tokens: &[String],
+    from: usize,
+    subjects: bool,
+) -> Option<DurationMatch> {
     let pieces = to_pieces(tokens);
     let words: Vec<String> = pieces.iter().map(|piece| piece.word.clone()).collect();
-    let mut misheard = misheard_lengths(&words);
+    let mut misheard = misheard_lengths(&words, subjects);
     let mut index = 0;
     while let Some(piece) = pieces.get(index) {
         let found = (piece.first >= from)
@@ -342,7 +382,7 @@ pub fn find_duration(tokens: &[String], from: usize) -> Option<DurationMatch> {
             misheard.push(Misheard {
                 start: index,
                 end,
-                timed: true,
+                kind: Heard::Time,
             });
             index = end;
             continue;

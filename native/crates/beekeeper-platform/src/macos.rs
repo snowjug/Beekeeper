@@ -121,6 +121,21 @@ fn about_programs(lines: &str) -> Result<String, SystemError> {
     }
 }
 
+pub(crate) fn set_dark_mode(_: &SystemPlatform, dark: Option<bool>) -> Result<bool, SystemError> {
+    let to = match dark {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "not dark mode",
+    };
+    let now = about_programs(&format!(
+        "tell application \"System Events\" to tell appearance preferences\n\
+         set dark mode to {to}\n\
+         return dark mode\n\
+         end tell"
+    ))?;
+    Ok(now.trim() == "true")
+}
+
 /// The programs with a window or in the Dock, the Finder too, which `processes::is_protected` keeps from being closed.
 pub(crate) fn open_windows(_: &SystemPlatform) -> Result<Vec<RunningProcess>, SystemError> {
     let out = about_programs(

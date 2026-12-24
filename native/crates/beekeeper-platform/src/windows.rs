@@ -496,6 +496,18 @@ pub(crate) fn window_text(window: HWND) -> String {
     String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0).min(text.len())])
 }
 
+/// A window's title as the rules for apps read it, and whether it may not have been read in full: one that fills the
+/// buffer, or is not well-formed.
+pub(crate) fn window_title(window: HWND) -> (String, bool) {
+    let mut text = vec![0u16; 4096];
+    // SAFETY: the buffer and its length.
+    let length = unsafe { GetWindowTextW(window, text.as_mut_ptr(), text.len() as i32) };
+    let length = usize::try_from(length).unwrap_or(0).min(text.len());
+    let title = String::from_utf16_lossy(&text[..length]);
+    let cut = length + 1 >= text.len() || title.contains('\u{FFFD}');
+    (title, cut)
+}
+
 /// The window of a UWP app inside its frame, or a top-level one of the frame's title while it is minimized.
 struct CoreOf {
     frame_pid: u32,
@@ -715,6 +727,26 @@ fn level(data: &Value) -> Option<u8> {
     data["percent"]
         .as_f64()
         .map(|percent| percent.round().clamp(0.0, 100.0) as u8)
+}
+
+pub(crate) fn set_dark_mode(
+    platform: &SystemPlatform,
+    dark: Option<bool>,
+) -> Result<bool, SystemError> {
+    let mode = match dark {
+        Some(true) => "dark",
+        Some(false) => "light",
+        None => "toggle",
+    };
+    let data = helper(&platform.data_dir, "theme", &["-Mode", mode])?;
+    match data["mode"].as_str() {
+        Some("dark") => Ok(true),
+        Some("light") => Ok(false),
+        _ => Err(SystemError::new(
+            ErrorKind::Failed,
+            "The theme helper returned an unexpected reply.",
+        )),
+    }
 }
 
 pub(crate) fn brightness(platform: &SystemPlatform) -> Result<Option<u8>, SystemError> {

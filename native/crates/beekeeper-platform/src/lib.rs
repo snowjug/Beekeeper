@@ -10,6 +10,7 @@ pub mod parse;
 pub mod powershell;
 mod process;
 pub mod screen;
+mod system_info;
 pub mod typing;
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -33,7 +34,7 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
     Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
-    Volume,
+    SystemInfo, Volume,
 };
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
@@ -226,8 +227,16 @@ impl Platform for SystemPlatform {
         os::battery(self)
     }
 
+    fn system_info(&self) -> Result<SystemInfo, SystemError> {
+        system_info::read()
+    }
+
     fn lock(&self) -> Result<(), SystemError> {
         os::lock()
+    }
+
+    fn set_dark_mode(&self, dark: Option<bool>) -> Result<bool, SystemError> {
+        os::set_dark_mode(self, dark)
     }
 
     fn open_windows(&self) -> Result<Vec<RunningProcess>, SystemError> {
@@ -360,6 +369,10 @@ impl Platform for SystemPlatform {
         if let Some(notify) = self.notice.get() {
             notify(title, body);
         }
+    }
+
+    fn copy_text(&self, text: &str) -> bool {
+        clipboard::copy_text(text)
     }
 
     fn start_dictation(&self) -> bool {

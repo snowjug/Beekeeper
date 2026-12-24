@@ -13,6 +13,7 @@ import { analyzeAudio } from '../../src/main/dictation/audio';
 import { postProcess } from '../../src/main/dictation/postProcess';
 import { keepsSaid } from '../../src/main/commands/lib/thisPc';
 import { timeZonesByName } from '../../src/main/commands/lib/timezones';
+import { BROWSERS, TERMINALS } from '../../src/shared/hive/tools/clipboard/transfer';
 import { UNITS } from '../../src/main/commands/lib/units';
 import type { AnyCommandModule, RunContext } from '../../src/main/commands/types';
 import { kindOfCommand } from '../../src/main/hive/tools/effects';
@@ -29,7 +30,10 @@ import {
 } from '../../src/main/system/processes';
 import type { InstalledApp } from '../../src/main/system/types';
 import { ACTION_CATALOG } from '../../src/shared/guardian/actions';
-import { BUILTIN_BLOCKED_APPS } from '../../src/shared/guardian/policy';
+import { BUILTIN_BLOCKED_APPS, isOffLimits } from '../../src/shared/guardian/policy';
+import { asMatched, LETTER_FORMS } from '../../src/shared/guardian/text';
+import { programsOf } from '../../src/main/system/appPrograms';
+import { GUARD_RULES, GUARD_WINDOWS, MATCHED_TEXTS, RULE_NAMES } from './guardian-cases';
 import phrases from './command-phrases.json';
 import keepsPhrases from './keeps-phrases.json';
 import { APP_CASE_APPS, APP_CASE_NAMES, APP_CASE_QUERIES } from './app-cases';
@@ -291,6 +295,22 @@ function dictationCases(): unknown {
   };
 }
 
+/** What the guardian's "never" rules are matched as, and which windows they hold for. */
+function guardianCases(): unknown {
+  const rules = GUARD_RULES.map((rule) => ({ ...rule }));
+  return {
+    matched: MATCHED_TEXTS.map((text) => [text, asMatched(text).toLowerCase()]),
+    programs: RULE_NAMES.map((name) => [name, [...programsOf(name)].sort()]),
+    rules,
+    windows: GUARD_WINDOWS.map(([app, title, cut = false]) => [
+      app,
+      title,
+      cut,
+      isOffLimits({ appRules: rules }, { app, title, titleCut: cut }, programsOf),
+    ]),
+  };
+}
+
 /** What calculate and convert answer: their cards and words, to sentences and to slots given as they are. */
 async function calcCases(): Promise<unknown> {
   const engine = createCommandEngine({ modules: allCommands });
@@ -370,6 +390,9 @@ export default {
   },
   'speech-cases': speechCases(),
   'dictation-cases': dictationCases(),
+  // The letters that are matched as the letters they are forms of (asMatched), and the "never" rules' cases.
+  'letter-forms': LETTER_FORMS,
+  'guardian-cases': guardianCases(),
   'command-registry': allCommands.map(({ id, number, priority = 0, sendsWords = false }) => ({
     id,
     number,
@@ -388,6 +411,8 @@ export default {
     protected: [...PROTECTED_PROCESSES],
     noForce: [...NO_FORCE_PROCESSES],
     blocked: [...BUILTIN_BLOCKED_APPS],
+    // `HOLDS_MANY` of processes.ts, which it does not export.
+    holdsMany: [...TERMINALS, ...BROWSERS, 'openconsole', 'explorer'],
   },
   'process-cases': processCases(),
   // The units of convert, which the Rust app reads from here.

@@ -13,6 +13,8 @@ arboard = { version = "3", default-features = false, features = ["image-data"] }
 beekeeper-core = { path = "../beekeeper-core" }
 png = "0.18"
 serde_json.workspace = true
+# The system's figures: processor, memory, disk and uptime.
+sysinfo = { version = "0.38", default-features = false, features = ["disk", "system"] }
 # Deleting a picture moves it to the Recycle Bin or the bin of the desktop.
 trash = "5"
 # The system's TLS and certificates, with no C to compile.

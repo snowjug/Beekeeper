@@ -4,7 +4,7 @@ use icu_normalizer::ComposingNormalizerBorrowed;
 use serde_json::{Value, json};
 
 use crate::commands::time::{
-    Unmarked, find_clock_time, find_duration, is_day_word, is_js_space, parse_duration, word_at,
+    Unmarked, find_clock_time, find_duration_in, is_day_word, is_js_space, parse_duration, word_at,
     word_before,
 };
 use crate::commands::words::{levenshtein, match_leading_verb, reads_exactly};
@@ -89,16 +89,31 @@ pub(super) fn restore_case(raw: &str, phrase: &str) -> String {
     if utf16_len(&lower) != utf16_len(&flat) {
         return phrase.to_string();
     }
-    let Some(at) = lower.find(phrase) else {
-        return phrase.to_string();
+    let (at, length) = match lower.find(phrase) {
+        Some(at) => (at, utf16_len(phrase)),
+        // "youtube" is also how "you tube" is read (`normalize`): what was written is then two words.
+        None => match written_apart(&lower, phrase) {
+            Some((from, to)) => (from, utf16_len(&lower[from..to])),
+            None => return phrase.to_string(),
+        },
     };
     let start = utf16_len(&lower[..at]);
-    let units: Vec<u16> = flat
-        .encode_utf16()
-        .skip(start)
-        .take(utf16_len(phrase))
-        .collect();
+    let units: Vec<u16> = flat.encode_utf16().skip(start).take(length).collect();
     String::from_utf16_lossy(&units)
+}
+
+/// Where a phrase that says "youtube" was written, perhaps as "you tube".
+fn written_apart(lower: &str, phrase: &str) -> Option<(usize, usize)> {
+    if !phrase.contains("youtube") {
+        return None;
+    }
+    let pattern = phrase
+        .split("youtube")
+        .map(fancy_regex::escape)
+        .collect::<Vec<_>>()
+        .join("you ?tube");
+    let found = fancy_regex::Regex::new(&pattern).ok()?.find(lower).ok()??;
+    Some((found.start(), found.end()))
 }
 
 /// The context of the previous turn when `command` asked a question there (`awaiting` names it) and the answer is still
@@ -133,11 +148,11 @@ pub(super) fn match_set_verb(text: &str, verbs: &[&str]) -> Option<bool> {
 }
 
 /// "in 10 minutes", "after an hour", "10 minutes from now" or "later", or "for 10 minutes" as the first words: the
-/// length and its tokens.
-fn find_relative_time(tokens: &[String]) -> Option<(f64, Vec<usize>)> {
+/// length and its tokens. `subjects` as in `misheard_lengths`.
+fn find_relative_time(tokens: &[String], subjects: bool) -> Option<(f64, Vec<usize>)> {
     let mut from = 0;
     loop {
-        let found = find_duration(tokens, from)?;
+        let found = find_duration_in(tokens, from, subjects)?;
         let before = word_before(tokens, found.start);
         let cued = RELATIVE_MARKERS.contains(&before) || (before == "for" && found.start == 1);
         let tail =
@@ -163,14 +178,16 @@ pub(super) struct ScheduleTime {
     pub consumed: Vec<usize>,
 }
 
-/// The relative or clock time in a sentence; the one that comes first wins.
+/// The relative or clock time in a sentence; the one that comes first wins. `subjects`: the words may go on to say
+/// what a reminder is about.
 pub(super) fn find_schedule_time(
     tokens: &[String],
     context: &Context,
     unmarked: Unmarked,
+    subjects: bool,
 ) -> Option<ScheduleTime> {
-    let relative = find_relative_time(tokens);
-    let clock = find_clock_time(tokens, context, unmarked);
+    let relative = find_relative_time(tokens, subjects);
+    let clock = find_clock_time(tokens, context, unmarked, subjects);
     let first = |consumed: &[usize]| consumed.iter().copied().min().unwrap_or(usize::MAX);
     if let Some((ms, consumed)) = relative
         && clock
@@ -207,12 +224,12 @@ pub(super) fn find_answered_time(
 ) -> Option<f64> {
     let mut tokens = input.tokens.clone();
     tokens.extend(day.map(str::to_string));
-    let found = find_schedule_time(&tokens, context, unmarked).or_else(|| {
+    let found = find_schedule_time(&tokens, context, unmarked, false).or_else(|| {
         if input.tokens.len() != 1 {
             return None;
         }
         tokens.insert(0, "at".to_string());
-        find_schedule_time(&tokens, context, unmarked)
+        find_schedule_time(&tokens, context, unmarked, false)
     });
     if let Some(found) = found {
         return Some(found.at);

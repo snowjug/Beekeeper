@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
     Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
-    Pending, Picture, Platform, Run, Stops, SystemError, Ticket, TimerBook, Volume, WeatherCache,
-    answer, confirm, submit,
+    Pending, Picture, Platform, Run, Stops, SystemError, SystemInfo, Ticket, TimerBook, Volume,
+    WeatherCache, answer, confirm, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
@@ -27,6 +27,8 @@ struct Fake {
     cancel: Option<Arc<Mutex<Confirmations>>>,
     /// An app called "Browser" is installed too.
     browser_app: bool,
+    /// Two apps with names of five words are installed too.
+    long_named_apps: bool,
     /// Stops while a picture is saved, which then cannot be taken away.
     stuck: Option<Stops>,
 }
@@ -85,6 +87,24 @@ impl Platform for Fake {
             on_ac: false,
             minutes_remaining: Some(135),
         })
+    }
+    fn system_info(&self) -> Result<SystemInfo, SystemError> {
+        Ok(SystemInfo {
+            os: "Windows 11 Pro (build 26100)".into(),
+            cpu_name: "Test CPU".into(),
+            cores: 8,
+            cpu_percent: 12.4,
+            memory_total: 16 << 30,
+            memory_used: 13 << 29,
+            drive: "C:".into(),
+            disk_total: 2 << 40,
+            disk_free: 512 << 30,
+            uptime_seconds: 3 * 86_400 + 4 * 3600 + 59,
+        })
+    }
+    fn set_dark_mode(&self, dark: Option<bool>) -> Result<bool, SystemError> {
+        self.note(format!("dark {dark:?}"));
+        Ok(dark.unwrap_or(true))
     }
     fn lock(&self) -> Result<(), SystemError> {
         self.note("lock".into());
@@ -163,6 +183,10 @@ impl Platform for Fake {
     fn notify(&self, title: &str, body: &str) {
         self.note(format!("notify {title}: {body}"));
     }
+    fn copy_text(&self, text: &str) -> bool {
+        self.note(format!("copy text {text}"));
+        true
+    }
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         self.note("copy".into());
         Ok(())
@@ -184,6 +208,10 @@ impl Platform for Fake {
         .to_vec();
         if self.browser_app {
             apps.push(shortcut("Browser"));
+        }
+        if self.long_named_apps {
+            apps.push(shortcut("Review Suite Dashboard Enterprise Alpha"));
+            apps.push(shortcut("Review Suite Dashboard Enterprise Beta"));
         }
         Ok(apps)
     }
@@ -228,6 +256,7 @@ fn ask(
         notes: &Mutex::default(),
         confirms: &Mutex::default(),
         ticket: &Stops::default().request(),
+        last_answer: None,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -347,6 +376,7 @@ struct Kept {
     timers: Mutex<TimerBook>,
     notes: Mutex<NoteBook>,
     turns: Mutex<Vec<Turn>>,
+    last_answer: Mutex<Option<(u64, String)>>,
     confirms: Arc<Mutex<Confirmations>>,
     stops: Stops,
     ids: Cell<u32>,
@@ -380,6 +410,7 @@ fn with_machine<T>(
         timers: &kept.timers,
         notes: &kept.notes,
         turns: &kept.turns,
+        last_answer: &kept.last_answer,
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now,
         confirms: &kept.confirms,
@@ -546,6 +577,146 @@ fn new_capture_writes_nothing_once_ended_or_read_only() {
 }
 
 #[test]
+fn system_info_says_what_was_asked() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let ask = |text: &str| send(&fake, &kept, text, &json!({}));
+    let overview = ask("system info");
+    assert_eq!(
+        overview["speech"],
+        "CPU 12 percent, memory 41 percent, 512 GB free on drive C:."
+    );
+    let card = &overview["cards"][0];
+    assert_eq!(card["kind"], "sysinfo");
+    assert_eq!(card["memory"]["usagePercent"], 40.6);
+    assert_eq!(card["disk"]["usagePercent"], 75.0);
+    assert_eq!(
+        ask("how much ram do i have")["speech"],
+        "You're using 6.5 GB of 16 GB of memory, about 41 percent."
+    );
+    assert_eq!(
+        ask("how much disk space is free")["speech"],
+        "You have 512 GB free on drive C:, out of 2 TB."
+    );
+    assert_eq!(
+        ask("cpu usage")["speech"],
+        "CPU usage is 12 percent on your 8-core Test CPU."
+    );
+    assert_eq!(
+        ask("how long has my pc been on")["speech"],
+        "Your PC has been on for 3 days and 4 hours."
+    );
+}
+
+#[test]
+fn a_search_and_a_step_are_both_done() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let both = send(
+        &fake,
+        &kept,
+        "Search for cats and set a timer for 5 minutes",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[0],
+        "open https://www.bing.com/search?q=cats"
+    );
+    assert_eq!(both["cards"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        both["speech"],
+        "Searching Bing for cats. Timer set for 5 minutes"
+    );
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+    // Nothing here emails, and no command takes the whole: the search is made, and the rest is said not to be done.
+    let searched = send(
+        &fake,
+        &kept,
+        "open google and search for dogs and email them to sam",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[1],
+        "open https://www.google.com/search?q=dogs"
+    );
+    assert_eq!(
+        searched["cards"][1]["detail"],
+        "I did not do \"email them to sam\". Ask for it on its own."
+    );
+    // After a how-to, a step that deletes something kept here is neither done nor searched for.
+    let kept_out = send(
+        &fake,
+        &kept,
+        "search for how to sleep better and delete the reminder",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[2],
+        "open https://www.bing.com/search?q=how%20to%20sleep%20better"
+    );
+    assert_eq!(
+        kept_out["cards"][1]["detail"],
+        "I did not do \"delete the reminder\". Ask for it on its own."
+    );
+}
+
+#[test]
+fn a_how_to_search_deletes_no_note_and_searches_only_the_question() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "take a note buy milk", &json!({}));
+    let searched = send(
+        &fake,
+        &kept,
+        "google how to create a note and delete a note",
+        &json!({}),
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["open https://www.google.com/search?q=how%20to%20create%20a%20note"]
+    );
+    assert_eq!(searched["cards"][1]["title"], "I only searched");
+    let listed = send(&fake, &kept, "show my notes", &json!({}));
+    assert!(listed.to_string().contains("buy milk"), "{listed}");
+}
+
+#[test]
+fn dark_mode_is_set_and_toggled() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let light = send(&fake, &kept, "switch to light mode", &json!({}));
+    assert_eq!(light["speech"], "Light mode on.");
+    let toggled = send(&fake, &kept, "toggle dark mode", &json!({}));
+    assert_eq!(toggled["cards"][0]["title"], "Dark mode on");
+    let read_only = json!({ "guardian": { "readOnly": true } });
+    send(&fake, &kept, "dark mode", &read_only);
+    assert_eq!(*fake.log.borrow(), ["dark Some(false)", "dark None"]);
+}
+
+#[test]
+fn the_last_answer_is_said_again_and_copied() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let title = |result: &Value| result["cards"][0]["title"].clone();
+    let nothing = send(&fake, &kept, "copy that", &json!({}));
+    assert_eq!(title(&nothing), "Nothing to copy yet");
+    let nothing = send(&fake, &kept, "repeat that", &json!({}));
+    assert_eq!(title(&nothing), "Nothing to repeat yet");
+
+    send(&fake, &kept, "what is 6 times 7", &json!({}));
+    // A card with no text of its own leaves the answer before it.
+    send(&fake, &kept, "lock my pc", &json!({}));
+    let copied = send(&fake, &kept, "copy that", &json!({}));
+    assert_eq!(title(&copied), "Copied to clipboard");
+    assert_eq!(
+        fake.log.borrow().last().map(String::as_str),
+        Some("copy text 42")
+    );
+    let again = send(&fake, &kept, "say that again", &json!({}));
+    assert_eq!(again["speech"], "42");
+}
+
+#[test]
 fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
     let fake = Fake::default();
     let picture = Picture {
@@ -624,11 +795,21 @@ fn a_file_at_a_root_is_never_searched_on_the_web() {
         "read the file /[payroll]",
         "open file /$payroll",
         r#"read "/[payroll]""#,
+        // c-sec 170127: words that describe the file, in a folder of the system, typed with its capitals.
+        r"read the error log C:\ProgramData\Acme\deal-price-917.log",
+        // c-adv 233842: names that look like a pattern's escapes are files when they are read.
+        r"read the file at \u2026",
+        r"read the file \t",
+        r"open \d",
     ] {
         let fake = Fake::default();
         let result = send(&fake, &Kept::default(), text, &json!({}));
         assert!(fake.log.borrow().is_empty(), "{text}: {result}");
     }
+    // A question about a pattern is still searched.
+    let fake = Fake::default();
+    send(&fake, &Kept::default(), r"explain \d+ in regex", &json!({}));
+    assert_eq!(fake.log.borrow().len(), 1);
 }
 
 #[test]
@@ -704,6 +885,27 @@ fn an_app_is_opened_asked_about_or_not_found() {
             "open https://www.youtube.com/",
         ]
     );
+}
+
+#[test]
+fn an_offered_apps_button_still_means_it_after_other_requests_and_is_never_searched() {
+    let fake = Fake {
+        long_named_apps: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let asked = send(&fake, &kept, "open review suite", &json!({}));
+    let button = &asked["cards"][0]["actions"][0];
+    let text = button["text"].as_str().unwrap().to_string();
+    let name = button["label"].as_str().unwrap().replace("Open ", "");
+    send(&fake, &kept, "what time is it", &json!({}));
+    send_from(&fake, &kept, "chip", &text, &json!({}));
+    assert_eq!(*fake.log.borrow(), [format!("launch {name}.lnk")]);
+    // Long after its question, the button opens nothing and searches nothing.
+    kept.at.set(11 * 60_000);
+    let old = send_from(&fake, &kept, "chip", &text, &json!({}));
+    assert_eq!(old["cards"][0]["title"], "I can't find that app any more");
+    assert_eq!(fake.log.borrow().len(), 1);
 }
 
 #[test]
