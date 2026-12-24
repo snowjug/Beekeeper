@@ -681,6 +681,27 @@ fn a_how_to_search_deletes_no_note_and_searches_only_the_question() {
 }
 
 #[test]
+fn a_rung_alarm_and_short_answers_are_understood() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let quiet = send(&fake, &kept, "stop the alarm", &json!({}));
+    assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing");
+    send(&fake, &kept, "set a timer", &json!({}));
+    let timer = send(&fake, &kept, "five", &json!({}));
+    assert_eq!(timer["speech"], "Timer set for 5 minutes");
+    send(&fake, &kept, "remind me to call mom", &json!({}));
+    let reminder = send(&fake, &kept, "tomorrow morning", &json!({}));
+    assert!(
+        reminder["speech"]
+            .as_str()
+            .unwrap()
+            .contains("tomorrow at 9:00 AM"),
+        "{reminder}"
+    );
+    assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
 fn dark_mode_is_set_and_toggled() {
     let fake = Fake::default();
     let kept = Kept::default();

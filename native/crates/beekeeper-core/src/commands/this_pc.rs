@@ -1064,20 +1064,31 @@ patterns! {
     PLACE_IN_LITERAL = place_within!();
     // A label that a program may write before a path that it expects ("expected d:\…").
     LABEL = r"^(?:expected|actual|got|file|path)\s*[:=]?\s+";
-    // A literal that goes on to ask something of theirs ("…\x and email my documents to sam") is more than a path.
+    // A literal that goes on to ask something of theirs ("…\x and email my documents to sam", "… and your documents")
+    // is more than a path: after an "and" comes something to do or a thing of theirs, and none of it is inside a
+    // folder's name ("…\You and Your Team\…", which ends in no space or dot).
     JOINS_MINE = concat!(
-        r"(?:\s(?:and|then|also|but|so)\s+|[;,?!]\s*|\s(?:",
+        r"(?:\s(?:and|then|also|but|so)\s+(?:[\w'-]+\s+)+?|(?:[;,?!]\s*|\s(?:",
         openers!(),
         "|",
         file_verbs!(),
-        r"|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+)*?(?:my|our|your)\b"
+        r"|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+)*?)(?:my|our|your)\b|\s(?:and|then|also|but|so)\s+(?:my|our|your)\s+",
+        words_before!(),
+        r"(?:",
+        own_noun!(),
+        "|",
+        media!(),
+        "|",
+        drive!(),
+        r"|stuff|things)\b"
     );
+    WHOLE_FOLDERS = r#"(?<=[\\/])[^\\/"'()<>|?*:;]*[^\\/"'()<>|?*:;\s.](?=[\\/])"#;
     // A question of what a pattern means, by its words or its quantifiers ("explain \d in a regular expression",
     // "explain \d+"): never a request to read or act on a file.
     REGEX_HELP = r"^\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me|meaning\s+of)\b(?=.*(?:\b(?:regex(?:p|es)?|regular\s+expressions?|patterns?|escapes?|escape\s+sequences?)\b|\\[dwsb][*+?{]))";
     // What such a question asks about, right after its first words ("explain \d, \s and \w"): these escapes are no
     // paths, and nothing else of the words is left out.
-    REGEX_SUBJECTS = r#"^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)((?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+)(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)(?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+))*)"#;
+    REGEX_SUBJECTS = r#"^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:meaning|purpose|use)\s+of\s+(?:(?:the|a|this|that)\s+)?)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)((?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+)(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)(?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+))*)"#;
     REGEX_SENTENCE_END = r"(?<!\\)[.?!;]\s+";
     EACH_ESCAPE = regex_escape!();
     // Stricter than the app (c-adv): a drive-relative file anywhere ("c:payroll.csv"), a path from the root of the drive of
@@ -1200,6 +1211,11 @@ fn inside_of(literal: &str) -> String {
     js::replace_first(&LABEL, &literal[open..literal.len() - 1], "")
 }
 
+/// Whether what a literal holds goes on to ask something of theirs, its folders' names aside.
+fn joins_mine(inside: &str) -> bool {
+    js::test(&JOINS_MINE, &js::replace_all(&WHOLE_FOLDERS, inside, "x"))
+}
+
 /// Whether a quoted path of a record runs on into a request of theirs: the words are then the user's, not the
 /// program's.
 fn joins_a_request(record: &str) -> bool {
@@ -1207,7 +1223,7 @@ fn joins_a_request(record: &str) -> bool {
         .into_iter()
         .any(|(start, end)| {
             let inside = inside_of(&record[start..end]);
-            js::test(&ROOTED, &inside) && js::test(&JOINS_MINE, &inside)
+            js::test(&ROOTED, &inside) && joins_mine(&inside)
         })
 }
 
@@ -1215,7 +1231,7 @@ fn joins_a_request(record: &str) -> bool {
 /// ("…\backup my notes").
 fn is_one_path(literal: &str) -> bool {
     let inside = inside_of(literal);
-    js::test(&ROOTED, &inside) && !js::test(&JOINS_MINE, &inside) && !runs_on(literal)
+    js::test(&ROOTED, &inside) && !joins_mine(&inside) && !runs_on(literal)
 }
 
 /// The words with the escapes that a question about patterns asks of left out: they are no paths there, as they are

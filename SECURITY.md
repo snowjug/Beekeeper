@@ -1865,7 +1865,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   `playerctl`, Spotify or Music on macOS).
 - A screenshot is taken only when a request or the Studio's "New capture" asks for one, of the screen under the pointer,
   with Beekeeper's own windows left out, and saved as a new file in Pictures/Beekeeper (never over another); nothing is
-  sent anywhere. "New capture" keeps the picture in memory alone when "Save automatically" is off. The card's buttons
+  sent anywhere. "New capture" keeps the picture in memory alone when "Save automatically" is off, unless "Open
+  Capture Studio" and "Copy automatically" are both off, as then it would be lost. The card's buttons
   open or show only files of that folder, and read-only mode, Esc or "stop" (for "New capture", closing the Studio too)
   keep a picture from being written. None is taken while "Black out sensitive programs" is on, which this version cannot
   do yet.

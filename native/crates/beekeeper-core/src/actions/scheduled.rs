@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use super::store::number;
 use super::web::head;
 use super::{Done, Outcome, Pending, Run, TimerBook, TimerKind, TimerRecord, count};
+use crate::commands::normalize::normalize;
+use crate::commands::web::js::{self, patterns};
 
 /// Longer waits belong to reminders.
 const MAX_TIMER_MS: f64 = 86_400_000.0;
@@ -101,6 +103,45 @@ fn at_phrase(at: f64, run: &Run) -> String {
     } else {
         clock
     }
+}
+
+/// "stop the alarm" and "snooze", which no command claims (a stop must not delete the next alarm): an alarm that rang
+/// chimed once, so nothing is left to do. Given when nothing else takes the words, so that they go to no search.
+pub(super) fn rung_alarm(words: &str, run: &Run) -> Option<Outcome> {
+    let text = normalize(words).text;
+    let snooze = js::captures(&QUIET, &text)?
+        .get(1)
+        .copied()
+        .flatten()
+        .is_some();
+    let next = book(run)
+        .list(run.context.now)
+        .into_iter()
+        .find(|record| record.kind == TimerKind::Alarm);
+    let title = if snooze {
+        "I can't snooze"
+    } else {
+        "No alarm is ringing"
+    };
+    let detail = match (snooze, next) {
+        (true, _) => "Say \"set an alarm in 10 minutes\" instead.".to_string(),
+        (false, None) => "Say \"set an alarm for 7 am\" to add one.".to_string(),
+        (false, Some(next)) => format!(
+            "Your next alarm is {}. Say \"cancel the alarm\" to turn it off.",
+            at_phrase(next.ends_at, run)
+        ),
+    };
+    let speech = if snooze {
+        format!("{title}. {detail}")
+    } else {
+        format!("{title}.")
+    };
+    let card = run.status("neutral", "alarm", title, Some(&detail));
+    Some(run.reply(card, speech, 5000))
+}
+
+patterns! {
+    QUIET = r"^(?:(?:stop|silence|dismiss|shut off) (?:the |my |this |that )?alarm|(snooze(?: (?:the |my |this )?alarm)?))$";
 }
 
 fn time_left(record: &TimerRecord, run: &Run) -> f64 {

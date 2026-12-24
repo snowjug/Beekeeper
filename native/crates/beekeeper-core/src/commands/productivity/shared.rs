@@ -222,10 +222,16 @@ pub(super) fn find_answered_time(
     day: Option<&str>,
     unmarked: Unmarked,
 ) -> Option<f64> {
-    let mut tokens = input.tokens.clone();
+    // "make it seven"
+    let said = if input.text.starts_with("make it ") {
+        input.tokens.get(2..).unwrap_or_default()
+    } else {
+        &input.tokens[..]
+    };
+    let mut tokens = said.to_vec();
     tokens.extend(day.map(str::to_string));
     let found = find_schedule_time(&tokens, context, unmarked, false).or_else(|| {
-        if input.tokens.len() != 1 {
+        if said.len() != 1 {
             return None;
         }
         tokens.insert(0, "at".to_string());
@@ -234,7 +240,7 @@ pub(super) fn find_answered_time(
     if let Some(found) = found {
         return Some(found.at);
     }
-    parse_duration(&input.text)
+    parse_duration(&said.join(" "))
         .filter(|&ms| ms > 0.0)
         .map(|ms| context.now as f64 + ms)
 }
