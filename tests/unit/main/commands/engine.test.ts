@@ -294,6 +294,15 @@ describe('a greeting before a request, and "now" after it', () => {
     expect(intent?.slots).toMatchObject(slots);
   });
 
+  it.each([
+    ['ten minutes now', 600_000],
+    ['hey, five', 300_000],
+  ])('are read off the answer to a question too: "%s"', (text, durationMs) => {
+    const asked = turn('timer', 'set a timer', { context: { awaiting: 'timer-duration' } });
+    const intent = engine.parse(text, { ...parseContext([asked]), heard: true });
+    expect(intent).toMatchObject({ command: { id: 'timer' }, slots: { durationMs } });
+  });
+
   it('stay in words that a command takes as they are', () => {
     expect(engine.parse('take a note call mom now', heard)?.slots).toMatchObject({
       text: 'call mom now',
