@@ -9,6 +9,8 @@ use beekeeper_core::apps::{AppKind, InstalledApp, is_noise_name};
 use beekeeper_core::processes::RunningProcess;
 use serde_json::Value;
 
+use crate::shortcut;
+
 /// Folders nested deeper are not looked into, and no root gives more apps than this.
 const DEPTH: usize = 6;
 const MOST: usize = 4000;
@@ -63,7 +65,11 @@ pub fn shortcuts(roots: &[PathBuf]) -> Vec<InstalledApp> {
             );
             links
                 .iter()
-                .filter_map(|path| app(stem(path)?, path))
+                .filter_map(|path| {
+                    let mut app = app(stem(path)?, path)?;
+                    app.lead = Some(shortcut::listed(path));
+                    Some(app)
+                })
                 .take(MOST)
                 .collect::<Vec<_>>()
         })

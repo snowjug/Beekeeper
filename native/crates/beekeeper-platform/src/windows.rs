@@ -40,7 +40,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::process::{run, spawn};
 use crate::typing::TypingSystem;
 use crate::{
-    Front, SystemPlatform, apps, parse, powershell, screen, windows_scroll, windows_typing,
+    Front, SystemPlatform, apps, parse, powershell, screen, shortcut, windows_scroll,
+    windows_typing,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -300,13 +301,10 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
         )
     };
     let file = match app.kind {
-        AppKind::Shortcut if !Path::new(&app.target).exists() => {
-            return Err(SystemError::new(
-                ErrorKind::NotFound,
-                format!("The shortcut for {} no longer exists.", app.name),
-            ));
+        AppKind::Shortcut => {
+            shortcut::checked(app)?;
+            app.target.clone()
         }
-        AppKind::Shortcut => app.target.clone(),
         AppKind::Packaged => format!("shell:AppsFolder\\{}", app.target),
         // "ms-settings:" and "shell:Downloads" are addresses; a program is opened by its whole path.
         AppKind::Builtin if app.target.contains(':') => app.target.clone(),

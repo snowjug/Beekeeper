@@ -10,6 +10,7 @@ pub mod parse;
 pub mod powershell;
 mod process;
 pub mod screen;
+pub mod shortcut;
 mod system_info;
 pub mod typing;
 
