@@ -767,7 +767,7 @@ fragment!(
         r#"['"]?"#,
         not_about!(),
         any_path!(),
-        r"|\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:[\w'-]+\s+){0,3}?(?:",
+        r"|\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:[\w'-]+\s+)*?(?:",
         openers!(),
         "|",
         reads!(),
@@ -838,7 +838,13 @@ fragment!(
         reads!(),
         "|",
         file_verbs!(),
-        r"|view|display|see|find|get|contents\s+of)(?![\w(])[^#]*))",
+        r"|view|display|see|find|get|contents\s+of)(?![\w(])[^#]*|#.*\b(?:",
+        openers!(),
+        "|",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r"|view|display|see|find|get|contents\s+of)(?![\w(]).*))",
         root_file!()
     )
 );
@@ -884,8 +890,16 @@ macro_rules! place_within {
         r"\s(?:in|from|inside|within|of|on|to|into|under)\s+(?:(?:the|my|our|your|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)(?=[\\/\s.,;:?!]|$)"
     };
 }
-fragment!(written, r#"(?:"[^"]*"|'[^']*'|[^\s"',]+)"#);
-fragment!(quoted_path, r#"(?:"[^"]*"|'[^']*')"#);
+// A path as a program writes it: quoted, or up to a space. An apostrophe between letters is a name's ("John's"), not the
+// end of the quote, as Node quotes a path as it is.
+fragment!(
+    written,
+    r#"(?:"[^"]*"|'(?:[^']|(?<=[a-z])'(?=[a-z]))*'|[^\s"',]+)"#
+);
+fragment!(
+    quoted_path,
+    r#"(?:"[^"]*"|'(?:[^']|(?<=[a-z])'(?=[a-z]))*')"#
+);
 // The app runs on Windows alone; on macOS and Linux, a path into a home folder, a mounted drive or a temporary folder
 // is the user's, as a drive's path is on Windows, and so is any whole path said after a word for reading or acting.
 fragment!(
@@ -1013,18 +1027,19 @@ patterns! {
     AS_A_TYPE = r"\btype\s+'(?:typeof\s+)?(?:[\w$.]+<(?:typeof\s+)?)*$";
     READ_PROPERTY = r"(?<=\(reading )'[^']*'(?=\))";
     // The literals that a program quotes, as the records above pair them (Python's with its prefix).
-    LITERALS = r#""[^"]*"|(?<![a-z])[rbfu]{0,2}'[^']*'"#;
+    LITERALS = r#""[^"]*"|(?<![a-z])[rbfu]{0,2}'(?:[^']|(?<=[a-z])'(?=[a-z]))*'"#;
     // A literal that starts with a rooted path is that one path, unless a request runs on after it (`GOES_ON`: "c:\…; is
     // the price in documents/… ?").
     ROOTED = r"^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]";
-    // Another root after a path (a drive's file without "\" too), a place of the user's or a folder acted on (a doubled
-    // "\" of a path is after ":" or a letter): a request runs on.
+    // Another root after a path (a drive's file without "\" too) or a place of the user's (a doubled "\" of a path is
+    // after ":" or a letter): a request runs on.
     GOES_ON = concat!(
         r"(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=[\s,;(])[a-z]:(?=[^\s\\/])|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])|",
-        place_within!(),
-        r"|\b",
-        named_folder!()
+        place_within!()
     );
+    // A folder that a request acts on ("… delete documents/x"), which a folder's own name does not ("…\John's backup
+    // and your documents\x").
+    ACTED_FOLDER = concat!(r"\b", named_folder!());
     // Where a request may begin inside a literal, after its path: what follows is read as the gate reads any request
     // ("… read my notes about …").
     REQUEST_WITHIN = concat!(
@@ -1082,7 +1097,9 @@ patterns! {
         drive!(),
         r"|stuff|things)\b"
     );
-    WHOLE_FOLDERS = r#"(?<=[\\/])[^\\/"'()<>|?*:;]*[^\\/"'()<>|?*:;\s.](?=[\\/])"#;
+    // A folder's name between two separators of a path, whatever its words ("…\John's backup (1)\…"): Windows ends
+    // none with a space or a dot.
+    WHOLE_FOLDERS = r#"(?<=[\\/])[^\\/"<>|?*:]*[^\\/"<>|?*:\s.](?=[\\/])"#;
     // A question of what a pattern means, by its words or its quantifiers ("explain \d in a regular expression",
     // "explain \d+"): never a request to read or act on a file.
     REGEX_HELP = r"^\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me|meaning\s+of)\b(?=.*(?:\b(?:regex(?:p|es)?|regular\s+expressions?|patterns?|escapes?|escape\s+sequences?)\b|\\[dwsb][*+?{]))";
@@ -1114,7 +1131,7 @@ patterns! {
     ERROR_NAMES = r"(?:[a-z_]+\.)*[a-z_]*(?:error|exception)\b";
     ERROR_CODES = r"\b[a-z]+-[a-z]+(?=\s*:)|\be(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b|\b[a-z]{1,4}\d{2,6}\b|\b\d+\b";
     A_WORD = r"[a-z]+(?:'[a-z]+)?";
-    QUOTED_IN_MESSAGE = r#"(?<![a-z])'[^']*'(?![a-z])|"[^"]*""#;
+    QUOTED_IN_MESSAGE = r#"(?<![a-z])'(?:[^']|(?<=[a-z])'(?=[a-z]))*'(?![a-z])|"[^"]*""#;
     SECOND_PATH = concat!(
         r#"(?<=[\s,&+=(])['"(]?(?:[a-z]:[\\/]|[a-z]:(?=[^\s\\/])|~[\\/]|%[\w()]+%[\\/]|\\\\|//|(?<![\\/]my\s)"#,
         relative_path!(),
@@ -1270,13 +1287,15 @@ fn runs_on(record: &str) -> bool {
             let inside = js::replace_first(&LABEL, &literal[open..literal.len() - 1], "");
             if js::test(&ROOTED, &inside) {
                 let last = inside.rsplit(['\\', '/']).next().unwrap_or_default();
+                let named = js::replace_all(&WHOLE_FOLDERS, &inside, "x");
                 return js::test(&GOES_ON, &inside)
+                    || js::test(&ACTED_FOLDER, &named)
                     // No name of Windows holds a "?" ("\\?\" starts a path), whatever the whole ends with.
                     || last.contains('?')
                     || (!js::test(&FILE_END, &inside) && js::test(&ASKS_AFTER, last))
-                    || js::match_all(&REQUEST_WITHIN, &inside)
+                    || js::match_all(&REQUEST_WITHIN, &named)
                         .into_iter()
-                        .any(|(at, _)| kept(&inside[at..]));
+                        .any(|(at, _)| kept(&named[at..]));
             }
             js::test(&PLACE_IN_LITERAL, &inside)
                 || js::match_all(&MY_PATHS, &inside)

@@ -38,8 +38,9 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::scroll::service::ScrollSystem;
+use beekeeper_core::scroll::service::{ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
+use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
 pub use process::stopping;
@@ -110,6 +111,7 @@ pub struct SystemPlatform {
     aside: OnceLock<StepAside>,
     /// One picture at a time: the windows are back only when the last one that asked for them gone is done.
     capturing: Mutex<()>,
+    captures: Captures,
     preview: OnceLock<Preview>,
     notice: OnceLock<Notice>,
     dictate: OnceLock<Dictate>,
@@ -124,6 +126,7 @@ impl SystemPlatform {
             pictures,
             aside: OnceLock::new(),
             capturing: Mutex::default(),
+            captures: Captures::default(),
             preview: OnceLock::new(),
             notice: OnceLock::new(),
             dictate: OnceLock::new(),
@@ -153,6 +156,11 @@ impl SystemPlatform {
     /// Set once, by the app that can take dictation.
     pub fn dictate_with(&self, dictate: impl Fn() + Send + Sync + 'static) {
         let _ = self.dictate.set(Box::new(dictate));
+    }
+
+    /// The captures for Capture Studio, whose numbers each picture notes.
+    pub fn captures(&self) -> &Captures {
+        &self.captures
     }
 
     /// The system as a scroll capture uses it, where it can be done.
@@ -308,7 +316,11 @@ impl Platform for SystemPlatform {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let back = self.aside.get().map(|aside| aside());
-        let picture = os::capture();
+        // Read before the pixels: a capture asked for while they are taken is the later one.
+        let asked = self.captures.latest();
+        let mut system = os::scroll_system().ok();
+        let picture = picture_shown(system.as_deref_mut(), os::capture)
+            .map(|picture| Picture { asked, ..picture });
         if let Some(back) = back {
             back();
         }

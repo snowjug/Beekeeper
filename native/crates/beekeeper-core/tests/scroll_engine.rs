@@ -89,7 +89,7 @@ impl ScrollPorts for Fake<'_> {
         !self.covered
     }
 
-    fn grab(&mut self, _: Area) -> Result<Frame, String> {
+    fn grab(&mut self, _: Area) -> Result<Option<Frame>, String> {
         self.shown = match self.smooth {
             Some(step) if self.at > self.shown => self.shown + (self.at - self.shown).min(step),
             Some(step) => self.shown - (self.shown - self.at).min(step),
@@ -99,11 +99,11 @@ impl ScrollPorts for Fake<'_> {
         let rows = HEIGHT.min(self.rows - self.shown);
         data[..rows * WIDTH * 4]
             .copy_from_slice(&self.page[self.shown * WIDTH * 4..][..rows * WIDTH * 4]);
-        Ok(Frame {
+        Ok(Some(Frame {
             width: WIDTH,
             height: HEIGHT,
             data,
-        })
+        }))
     }
 
     fn cursor(&mut self) -> Option<Point> {

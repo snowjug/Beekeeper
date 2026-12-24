@@ -11,7 +11,9 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::studio::{Session, Taken, keep_long, new_capture};
+use beekeeper_core::studio::{
+    Captures, Dismiss, Session, Taken, hand_over, keep_long, new_capture,
+};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -31,6 +33,8 @@ struct Fake {
     long_named_apps: bool,
     /// Stops while a picture is saved, which then cannot be taken away.
     stuck: Option<Stops>,
+    /// The clipboard refuses pictures.
+    no_copy: bool,
 }
 
 impl Fake {
@@ -160,6 +164,8 @@ impl Platform for Fake {
             png: vec![1],
             width: 1920,
             height: 1080,
+            shows: None,
+            asked: 0,
         })
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
@@ -189,7 +195,10 @@ impl Platform for Fake {
     }
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         self.note("copy".into());
-        Ok(())
+        match self.no_copy {
+            true => Err(SystemError::new(ErrorKind::Failed, "In use.")),
+            false => Ok(()),
+        }
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
@@ -744,6 +753,8 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
         png: vec![1],
         width: 1,
         height: 2,
+        shows: None,
+        asked: 0,
     };
     let settings = json!({ "capture": { "autoCopy": true } });
     // Read-only mode came on while it scrolled.
@@ -763,6 +774,118 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
 }
 
 #[test]
+fn an_idle_preview_closes_after_the_set_time() {
+    let mut dismiss = Dismiss::default();
+    dismiss.arm(3, 1_000);
+    assert_eq!(dismiss.wait(1_000), Some(3_000));
+    assert!(!dismiss.fire(3_999));
+    // What the user does starts the time again.
+    dismiss.activity(false, 3_500);
+    assert!(!dismiss.fire(4_000));
+    assert!(dismiss.fire(6_500));
+    assert!(!dismiss.fire(10_000));
+    // Closed or replaced, or never: nothing is due.
+    dismiss.arm(3, 0);
+    dismiss.disarm();
+    assert_eq!(dismiss.wait(0), None);
+    dismiss.arm(0, 0);
+    assert_eq!(dismiss.wait(0), None);
+}
+
+#[test]
+fn a_preview_stays_while_it_is_worked_at_or_another_capture_runs() {
+    let mut dismiss = Dismiss::default();
+    dismiss.arm(1, 0);
+    // A menu or an edit is open.
+    dismiss.activity(true, 500);
+    assert!(!dismiss.fire(60_000));
+    dismiss.activity(false, 60_000);
+    assert!(dismiss.fire(61_000));
+    // A scroll capture or "New capture" runs.
+    dismiss.arm(1, 0);
+    dismiss.hold();
+    dismiss.activity(false, 500);
+    assert!(!dismiss.fire(60_000));
+    dismiss.release(60_000);
+    assert!(!dismiss.fire(60_999));
+    assert!(dismiss.fire(61_000));
+}
+
+#[test]
+fn a_long_picture_that_cannot_be_copied_is_said_so() {
+    let fake = Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 2,
+        shows: None,
+        asked: 0,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    let kept = keep_long(&settings, &fake, "Long", &picture, &|| false);
+    assert_eq!(kept.saved.as_deref(), Some("/pictures/Long.png"));
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "save Long",
+            "copy",
+            "notify Screenshot not copied: Use Copy in the preview."
+        ]
+    );
+}
+
+#[test]
+fn a_capture_ended_while_it_is_copied_is_not_opened() {
+    let fake = Fake::default();
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 1,
+        shows: None,
+        asked: 0,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    // Esc, "stop", closing the Studio or a later capture while it is copied.
+    let while_copied = || !fake.log.borrow().is_empty();
+    assert!(!hand_over(
+        &settings,
+        &fake,
+        &picture,
+        &|| false,
+        &while_copied
+    ));
+    assert_eq!(*fake.log.borrow(), ["copy"]);
+    // Ended before: not even copied.
+    fake.log.borrow_mut().clear();
+    assert!(!hand_over(&settings, &fake, &picture, &|| false, &|| true));
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+    assert!(hand_over(&settings, &fake, &picture, &|| false, &|| false));
+}
+
+#[test]
+fn a_later_capture_or_closing_the_studio_ends_a_capture() {
+    let captures = Captures::default();
+    // A screenshot is asked for by voice and taken, then "New capture": the voice one does not replace it.
+    let seen = captures.latest();
+    let newer = captures.ask();
+    assert!(captures.follow(seen).is_none());
+    assert!(!captures.ended(newer));
+    // One taken after it takes its place.
+    let voice = captures.follow(captures.latest()).unwrap();
+    assert!(captures.ended(newer));
+    // Closing an earlier preview ends "New capture", not the voice screenshot's preview.
+    captures.close();
+    assert!(!captures.ended(voice));
+    let asked = captures.ask();
+    assert!(captures.ended(voice));
+    captures.close();
+    assert!(captures.ended(asked));
+}
+
+#[test]
 fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
     let fake = Fake::default();
     let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
@@ -770,6 +893,8 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         png: png(0),
         width: 1,
         height: 1,
+        shows: None,
+        asked: 0,
     };
     let saved = Some("/pictures/shot.png".to_string());
     let mut session = Session::new("s".to_string(), picture, saved, NOW);

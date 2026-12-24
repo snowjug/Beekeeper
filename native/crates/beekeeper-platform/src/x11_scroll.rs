@@ -238,8 +238,8 @@ impl Desktop {
         })
     }
 
-    /// The monitor under the pointer, without the panels of the desktop.
-    fn work_area(&self) -> Option<Area> {
+    /// The monitor under the pointer, and the part of it that is free of the panels of the desktop.
+    fn areas(&self) -> Option<(Area, Area)> {
         let geometry = self.connection.get_geometry(self.root).ok()?.reply().ok()?;
         let whole = Area {
             x: 0,
@@ -279,10 +279,11 @@ impl Desktop {
             }),
             _ => None,
         };
-        Some(
+        Some((
+            monitor,
             free.and_then(|free| intersect(monitor, free))
                 .unwrap_or(monitor),
-        )
+        ))
     }
 
     fn front(&self) -> Option<u64> {
@@ -296,8 +297,10 @@ impl Desktop {
 
 impl ScrollSystem for Desktop {
     fn screen(&mut self) -> Result<Screen, String> {
+        let (monitor, work) = self.areas().ok_or("The screen could not be read.")?;
         Ok(Screen {
-            work: self.work_area().ok_or("The screen could not be read.")?,
+            monitor,
+            work,
             windows: self.windows(),
             front: self.front(),
         })
