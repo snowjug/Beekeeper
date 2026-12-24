@@ -271,6 +271,10 @@ pub fn capture(
     watched.window = Some(window.clone());
     // It may be handed the keys a moment late: it is asked a few times before giving up.
     for look in 1.. {
+        // A stop or a key may have come while the windows were looked at, or while it waited to ask again.
+        if stopped() || watched.look() {
+            return Outcome::Stopped;
+        }
         if watched.barred(window) {
             return Outcome::NotAllowed;
         }

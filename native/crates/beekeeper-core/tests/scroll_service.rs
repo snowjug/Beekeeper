@@ -68,6 +68,11 @@ struct Desk {
     grabbed_until_change: usize,
     /// The screen that the pointer is on.
     pointer_on: Rc<Cell<Area>>,
+    /// The windows were looked at; it was waited for after an activation.
+    looked: Rc<Cell<bool>>,
+    waited: Rc<Cell<bool>>,
+    /// A key is pressed while it is waited for after an activation.
+    key_in_wait: bool,
 }
 
 impl Desk {
@@ -88,6 +93,9 @@ impl Desk {
             change: None,
             grabbed_until_change: 0,
             pointer_on: Rc::new(Cell::new(LEFT)),
+            looked: Rc::default(),
+            waited: Rc::default(),
+            key_in_wait: false,
         }
     }
 
@@ -123,6 +131,7 @@ impl Desk {
 
 impl ScrollSystem for Desk {
     fn screen(&mut self) -> Result<Screen, String> {
+        self.looked.set(true);
         Ok(Screen {
             monitor: self.pointer_on.get(),
             work: self.pointer_on.get(),
@@ -157,6 +166,7 @@ impl ScrollSystem for Desk {
 
     fn pressed(&mut self) -> bool {
         self.key_after.is_some_and(|after| self.turns >= after)
+            || (self.key_in_wait && self.waited.get())
     }
 
     fn wheel(&mut self, notches: f64) -> bool {
@@ -167,7 +177,11 @@ impl ScrollSystem for Desk {
         true
     }
 
-    fn sleep(&mut self, _: u64) {}
+    fn sleep(&mut self, _: u64) {
+        if self.activated > 0 {
+            self.waited.set(true);
+        }
+    }
 }
 
 fn target() -> Target {
@@ -336,6 +350,32 @@ fn guardian_as_set_while_it_scrolls_ends_it() {
     let outcome = capture(&mut desk, &target(), &live, 1.0, &|| false);
     assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
     assert_eq!(desk.activated, 1);
+}
+
+#[test]
+fn nothing_is_brought_to_the_front_after_a_stop_or_a_key() {
+    // A stop while it waits to ask again.
+    let mut desk = Desk::new();
+    desk.refusals = 2;
+    let waited = desk.waited.clone();
+    let outcome = capture(&mut desk, &target(), &|| json!({}), 1.0, &|| waited.get());
+    assert!(matches!(outcome, Outcome::Stopped), "{outcome:?}");
+    assert_eq!(desk.activated, 1);
+
+    // A key while it waits to ask again.
+    let mut desk = Desk::new();
+    desk.refusals = 2;
+    desk.key_in_wait = true;
+    let outcome = capture(&mut desk, &target(), &|| json!({}), 1.0, &|| false);
+    assert!(matches!(outcome, Outcome::Stopped), "{outcome:?}");
+    assert_eq!(desk.activated, 1);
+
+    // A stop while the windows are looked at.
+    let mut desk = Desk::new();
+    let looked = desk.looked.clone();
+    let outcome = capture(&mut desk, &target(), &|| json!({}), 1.0, &|| looked.get());
+    assert!(matches!(outcome, Outcome::Stopped), "{outcome:?}");
+    assert_eq!(desk.activated, 0);
 }
 
 #[test]
