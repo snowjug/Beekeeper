@@ -88,7 +88,8 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
         const greeted = input.text.replace(GREETING, '');
         for (const bare of [greeted, greeted.replace(NOW, '')]) {
           if (bare === input.text || bare === '') continue;
-          const plain = { raw: input.raw, text: bare, tokens: bare.split(' ') };
+          // Read as words of their own: what a greeting hid ("hey, said volume …") is then read as at the start.
+          const plain = { ...normalizeInput(bare), raw: input.raw };
           const again = read(plain);
           if (again === null || (again.score < SURE_SCORE && again.module !== waiting)) continue;
           [best, used] = [again, plain];

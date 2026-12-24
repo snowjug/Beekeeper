@@ -1517,6 +1517,8 @@ describe('a level that the recognizer heard with "said"', () => {
   it.each([
     ['said volume two thirty', 'system.setVolume'],
     ['said brightness to forty', 'system.setBrightness'],
+    ['hey, said volume two thirty', 'system.setVolume'],
+    ['hi said brightness to forty', 'system.setBrightness'],
   ])('is set: "%s" (Windows CI d666cc4)', async (heard, call) => {
     const { service, services, effects } = setup();
     await service.submit(heard, 'voice');
