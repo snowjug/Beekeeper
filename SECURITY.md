@@ -1854,7 +1854,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   microphone off hides the bar and loads its page anew, which ends a recording.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper or an elevated
   window, stops when that changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what
-  it may not type is left on the clipboard. Esc and the pill's button end it.
+  it may not type is left on the clipboard (nothing once the microphone is off). On X11, an elevated window is one of a
+  program of root's or another user's, one whose user cannot be read, or a polkit, pkexec, gksu or kdesu prompt; a
+  shell that `sudo` started inside your own terminal is not told apart. Esc and the pill's button end it.
 - It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries), a website
   of its list of known sites by name, or the http(s) address that a request names ("open example.com").
 - It closes an app only when a request names it, by asking its windows to close as their close button does, and never a

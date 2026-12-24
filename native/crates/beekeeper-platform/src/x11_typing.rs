@@ -5,8 +5,9 @@ use std::thread;
 use std::time::Duration;
 
 use beekeeper_core::dictation::controller::Target;
-use beekeeper_core::dictation::{Key, keys};
+use beekeeper_core::dictation::{Key, keys, privileged};
 use x11rb::connection::Connection;
+use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, Keycode, Window,
 };
@@ -29,6 +30,8 @@ pub(crate) struct X11Typing {
     root: Window,
     active: Atom,
     pid: Atom,
+    /// Whether the server tells a client's process (XRes 1.2).
+    client_ids: bool,
     /// Shift, Control, Mod1 and Mod4: what would turn typing into shortcuts.
     modifiers: Vec<Keycode>,
 }
@@ -45,6 +48,11 @@ impl X11Typing {
             reply.ok().map(|reply| reply.atom)
         };
         let (active, pid) = (atom("_NET_ACTIVE_WINDOW")?, atom("_NET_WM_PID")?);
+        let client_ids = connection
+            .res_query_version(1, 2)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .is_some_and(|version| (version.server_major, version.server_minor) >= (1, 2));
         let mapping = connection.get_modifier_mapping().ok()?.reply().ok()?;
         let each = usize::from(mapping.keycodes_per_modifier());
         // Of the eight modifiers: Shift (0), Control (2), Mod1 (3, Alt) and Mod4 (6, Super).
@@ -59,6 +67,7 @@ impl X11Typing {
             root,
             active,
             pid,
+            client_ids,
             modifiers,
         })
     }
@@ -90,6 +99,45 @@ impl X11Typing {
             };
         }
         0
+    }
+
+    /// The process of the client that made the window, as the server knows it from the connection (XRes).
+    fn client_process(&self, window: Window) -> Option<u32> {
+        let spec = ClientIdSpec {
+            client: window,
+            mask: ClientIdMask::LOCAL_CLIENT_PID,
+        };
+        let reply = self
+            .connection
+            .res_query_client_ids(&[spec])
+            .ok()?
+            .reply()
+            .ok()?;
+        reply
+            .ids
+            .iter()
+            .find(|id| id.spec.mask == ClientIdMask::LOCAL_CLIENT_PID)
+            .and_then(|id| id.value.first().copied())
+    }
+
+    /// Whether no words may go to the window (`privileged`): so too when its program cannot be told.
+    fn keeps_out(&self, window: Window) -> bool {
+        // The server's word for the process where it has one: a window's own can be wrong or missing.
+        let pid = if self.client_ids {
+            self.client_process(window)
+        } else {
+            Some(self.process(window))
+        };
+        let Some(pid) = pid.filter(|&pid| pid > 0) else {
+            return true;
+        };
+        let file = |name| std::fs::read(format!("/proc/{pid}/{name}")).unwrap_or_default();
+        let own = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        privileged(
+            &own,
+            &String::from_utf8_lossy(&file("status")),
+            &file("cmdline"),
+        )
     }
 
     fn held(&self) -> bool {
@@ -178,8 +226,20 @@ impl TypingSystem for X11Typing {
         })
     }
 
-    fn blocks_input(&mut self, _target: &Target) -> bool {
-        false
+    fn blocks_input(&mut self, target: &Target) -> bool {
+        // The keys go where the keyboard is: the active window, and whichever has the focus.
+        let focus = self
+            .connection
+            .get_input_focus()
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|reply| reply.focus)
+            .filter(|&focus| focus > 1 && focus != self.root);
+        let active = u32::try_from(target.id).ok();
+        active
+            .into_iter()
+            .chain(focus)
+            .any(|window| self.keeps_out(window))
     }
 
     fn type_text(&mut self, text: &str, go_on: &dyn Fn() -> bool) -> usize {

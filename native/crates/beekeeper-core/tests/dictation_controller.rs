@@ -7,7 +7,7 @@ use beekeeper_core::actions::Stops;
 use beekeeper_core::dictation::controller::{
     Alarm, Cancel, Dictation, Phase, Ports, Source, Target, Timer, Typed,
 };
-use beekeeper_core::dictation::messages;
+use beekeeper_core::dictation::{messages, privileged};
 use serde_json::{Value, json};
 
 const EDITOR: Target = Target { id: 7, pid: 70 };
@@ -23,6 +23,8 @@ struct App {
     heard: RefCell<String>,
     typed: Cell<Option<Typed>>,
     elevated: Cell<bool>,
+    /// The `/proc/<pid>/status` of the window's program, as X11 reads it.
+    program_status: RefCell<Option<&'static str>>,
     no_clipboard: Cell<bool>,
     no_pill: Cell<bool>,
     now: Cell<u64>,
@@ -63,7 +65,12 @@ impl Ports for App {
         *target == BAR
     }
     fn blocks_input(&self, _: &Target) -> bool {
+        let ours = "Uid:\t1000\t1000\t1000\t1000\n";
         self.elevated.get()
+            || self
+                .program_status
+                .borrow()
+                .is_some_and(|status| privileged(ours, status, b"/usr/bin/xterm\0"))
     }
     fn release_own_focus(&self) {
         self.note("release focus");
@@ -287,6 +294,13 @@ fn copies_what_it_may_not_type() {
     let dictation = app();
     dictation.ports().elevated.set(true);
     assert_eq!(dictate(&dictation)["message"], messages::COPIED);
+
+    // Nor does a window of another user's program on X11: nothing is typed into it.
+    let dictation = app();
+    *dictation.ports().program_status.borrow_mut() = Some("Uid:\t0\t0\t0\t0\n");
+    assert_eq!(dictate(&dictation)["message"], messages::COPIED);
+    assert!(dictation.ports().has("copy \"Hello.\""));
+    assert!(!dictation.ports().has("type "));
 
     // Typing stopped part of the way: the rest is copied.
     let dictation = app();

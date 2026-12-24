@@ -30,6 +30,32 @@ pub fn pill_bounds(work: Rect, scale: f64) -> Rect {
     }
 }
 
+/// Programs that ask for administrator rights, whose windows no words are typed into.
+const RIGHTS_PROMPTS: [&str; 5] = ["polkit", "policykit", "pkexec", "gksu", "kdesu"];
+
+/// Whether dictation must not type into a window of the program whose `/proc/<pid>/status` and `cmdline` these are: its
+/// user cannot be told, is root or not ours (as our own status says), or it asks for administrator rights.
+pub fn privileged(own_status: &str, status: &str, cmdline: &[u8]) -> bool {
+    // The real, effective, saved and file system's users.
+    let users = |status: &str| -> Vec<u32> {
+        let line = status.lines().find_map(|line| line.strip_prefix("Uid:"));
+        line.into_iter()
+            .flat_map(str::split_whitespace)
+            .filter_map(|user| user.parse().ok())
+            .collect()
+    };
+    let (ours, theirs) = (users(own_status), users(status));
+    let program = cmdline.split(|&byte| byte == 0).next().unwrap_or_default();
+    let program = program
+        .rsplit(|&byte| byte == b'/')
+        .next()
+        .unwrap_or_default();
+    let program = String::from_utf8_lossy(program).to_lowercase();
+    theirs.is_empty()
+        || theirs.iter().any(|user| *user == 0 || !ours.contains(user))
+        || RIGHTS_PROMPTS.iter().any(|prompt| program.contains(prompt))
+}
+
 /// Frames quieter than this never count as voiced (matches the recorder's detector).
 const MIN_VOICED_RMS: f64 = 0.012;
 /// How far above the background (the quietest tenth of the frames) speech has to rise.
