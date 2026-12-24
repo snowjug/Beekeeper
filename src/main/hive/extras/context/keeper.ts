@@ -44,13 +44,14 @@ function weatherOf(turn: ConversationTurn): WeatherCue | null {
 function toKept(turn: ConversationTurn): KeptTurn | null {
   if (turn.keep !== true || turn.historyId === undefined) return null;
   const weather = turn.commandId === 'weather' ? weatherOf(turn) : null;
+  // Judged here, while the slots are there; a turn brought back without its words was judged before.
+  const local = turn.text === '' || keptFromModels(turn);
   const read = KeptTurnSchema.safeParse({
     id: turn.historyId,
     at: turn.at,
     commandId: turn.commandId,
     ...(weather === null ? {} : { weather }),
-    // Judged here, while the slots are there; a turn brought back without its words was judged before.
-    ...(turn.text === '' || keptFromModels(turn) ? { local: true } : {}),
+    ...(local || turn.commandId === 'timer' ? { local } : {}),
   });
   return read.success ? read.data : null;
 }
@@ -75,7 +76,10 @@ function toTurn(kept: KeptTurn, row: HistoryEntry): ConversationTurn {
     text:
       holdsSecret(row.text) ||
       (cue === null &&
-        (kept.local === true || keptFromModels({ commandId: row.commandId, text: row.text })))
+        (kept.local === true ||
+          // A timer's name may be in its words: they are given only when it was judged to have none, which an older build never did.
+          (row.commandId === 'timer' && kept.local !== false) ||
+          keptFromModels({ commandId: row.commandId, text: row.text })))
         ? ''
         : row.text,
     commandId: cue,
