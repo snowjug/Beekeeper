@@ -797,11 +797,19 @@ fn a_file_at_a_root_is_never_searched_on_the_web() {
         r#"read "/[payroll]""#,
         // c-sec 170127: words that describe the file, in a folder of the system, typed with its capitals.
         r"read the error log C:\ProgramData\Acme\deal-price-917.log",
+        // c-adv 233842: names that look like a pattern's escapes are files when they are read.
+        r"read the file at \u2026",
+        r"read the file \t",
+        r"open \d",
     ] {
         let fake = Fake::default();
         let result = send(&fake, &Kept::default(), text, &json!({}));
         assert!(fake.log.borrow().is_empty(), "{text}: {result}");
     }
+    // A question about a pattern is still searched.
+    let fake = Fake::default();
+    send(&fake, &Kept::default(), r"explain \d+ in regex", &json!({}));
+    assert_eq!(fake.log.borrow().len(), 1);
 }
 
 #[test]
