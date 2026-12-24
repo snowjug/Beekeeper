@@ -20,7 +20,11 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
         return unknown_browser(run);
     }
     let (matches, failed) = match run.platform.installed_apps() {
-        Ok(apps) => (rank_apps(query, &apps, LOOKUP), None),
+        // An app that could not be listed is not called absent.
+        Ok(apps) => (
+            rank_apps(query, &apps, LOOKUP),
+            run.platform.apps_unlisted(),
+        ),
         Err(error) => (Vec::new(), Some(error)),
     };
     match decide_launch(query, &matches) {

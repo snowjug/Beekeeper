@@ -6,7 +6,7 @@ use std::time::Duration;
 use beekeeper_core::actions::{
     Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
 };
-use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps, windows_builtins};
+use beekeeper_core::apps::{AppKind, InstalledApp, windows_builtins};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::ScrollSystem;
 use serde_json::Value;
@@ -270,8 +270,10 @@ fn locate(program: &str) -> Option<PathBuf> {
     .find(|path| path.exists())
 }
 
-/// The built-ins, the Start menu's shortcuts and the packaged apps; false when the last could not be listed.
-pub(crate) fn installed_apps(data_dir: &Path) -> (Vec<InstalledApp>, bool) {
+/// The built-ins and the Start menu's shortcuts, and apart from them the packaged apps, which may fail to list.
+pub(crate) fn installed_apps(
+    data_dir: &Path,
+) -> (Vec<InstalledApp>, Result<Vec<InstalledApp>, SystemError>) {
     let builtins = windows_builtins()
         .into_iter()
         .filter(|builtin| !builtin.removable || locate(&builtin.target).is_some())
@@ -281,15 +283,9 @@ pub(crate) fn installed_apps(data_dir: &Path) -> (Vec<InstalledApp>, bool) {
         .filter_map(|name| std::env::var_os(name).filter(|folder| !folder.is_empty()))
         .map(|folder| PathBuf::from(folder).join("Microsoft\\Windows\\Start Menu\\Programs"))
         .collect();
-    let (packaged, complete) = match packaged_apps(data_dir) {
-        Ok(packaged) => (packaged, true),
-        Err(error) => {
-            eprintln!("The packaged apps could not be listed: {}", error.message);
-            (Vec::new(), false)
-        }
-    };
-    let all = builtins.chain(apps::shortcuts(&roots)).chain(packaged);
-    (merge_apps(all), complete)
+    let packaged = packaged_apps(data_dir);
+    let others = builtins.chain(apps::shortcuts(&roots)).collect();
+    (others, packaged)
 }
 
 /// Opens an app as a double click does (Explorer), which also opens packaged apps and the system's addresses.

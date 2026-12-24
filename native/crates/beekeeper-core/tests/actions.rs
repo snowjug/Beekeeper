@@ -31,6 +31,8 @@ struct Fake {
     browser_app: bool,
     /// Two apps with names of five words are installed too.
     long_named_apps: bool,
+    /// The Store's apps could not be listed.
+    unlisted: bool,
     /// Stops while a picture is saved, which then cannot be taken away.
     stuck: Option<Stops>,
     /// The clipboard refuses pictures.
@@ -223,6 +225,10 @@ impl Platform for Fake {
             apps.push(shortcut("Review Suite Dashboard Enterprise Beta"));
         }
         Ok(apps)
+    }
+    fn apps_unlisted(&self) -> Option<SystemError> {
+        self.unlisted
+            .then(|| SystemError::new(ErrorKind::Failed, "The Store apps could not be listed."))
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
@@ -1052,6 +1058,22 @@ fn an_offered_apps_button_still_means_it_after_other_requests_and_is_never_searc
     let old = send_from(&fake, &kept, "chip", &text, &json!({}));
     assert_eq!(old["cards"][0]["title"], "I can't find that app any more");
     assert_eq!(fake.log.borrow().len(), 1);
+}
+
+#[test]
+fn an_app_is_not_called_absent_while_some_could_not_be_listed() {
+    let fake = Fake {
+        unlisted: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let missing = send(&fake, &kept, "open zzqxv", &json!({}));
+    assert_eq!(
+        missing["cards"][0]["title"], "I couldn't look through your apps",
+        "{missing}"
+    );
+    send(&fake, &kept, "open chrome", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["launch Google Chrome.lnk"]);
 }
 
 #[test]
