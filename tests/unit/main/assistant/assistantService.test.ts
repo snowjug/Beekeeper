@@ -1400,6 +1400,23 @@ describe('a search that goes on to a second step', () => {
     expect(sent[0]).not.toContain('48291');
   });
 
+  it('keeps the name of a cancelled timer from the next question to a model', async () => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { service } = setup({ streamer });
+    await service.submit('cancel the acquisition bid timer', 'text');
+    await service.submit('how does a rainbow form?', 'text');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('acquisition');
+  });
+
   it('deletes no note that a how-to speaks of, and searches only the question', async () => {
     const { notes, clear } = oneNote();
     const deleteLast = vi.fn(() => null);
@@ -2688,6 +2705,10 @@ describe('a request for the Queen', () => {
     'read "\\ the payroll"',
     'read \u201c/ in the box\u201d',
     'explain the meaning of \\d in regex. then read \\id_rsa',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's x' and then read my documents",
+    // c-sec 235347 F2 and F3: a second "#" in a traceback's comment, and more than three words before the verb of a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file marked #1 at \\\'acquisition-bid-48291000.txt TypeError: x',
+    'how can I still safely and reliably read the file at C:\\ProgramData\\Acme\\acquisition-bid-48291000.csv',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2860,6 +2881,9 @@ describe('a request for the Queen', () => {
     // c-adv 231221 F8: "and your" in a folder's and a file's name asks nothing.
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Team\\lesson.py'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Team.py'",
+    // c-win 234031: a folder's name may hold an apostrophe, brackets and a semicolon.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Files (1)\\lesson.py'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's backup and your documents\\x.py'",
     // A system folder asked about, not read.
     'check why the program says C:\\Windows\\System32\\foo.dll is missing',
     'explain why C:\\Windows\\System32 is so big',
