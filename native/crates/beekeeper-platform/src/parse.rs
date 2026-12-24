@@ -93,6 +93,29 @@ pub fn playing_player<'a>(players: &[(&'a str, String)]) -> Option<&'a str> {
         .map(|(player, _)| *player)
 }
 
+/// What tells a window that a user sees in Alt+Tab.
+#[derive(Debug, Clone, Copy)]
+pub struct WindowLooks {
+    pub visible: bool,
+    pub owned: bool,
+    /// `GWL_EXSTYLE`.
+    pub ex_style: u32,
+    /// `DWMWA_CLOAKED`: 0 when it is not, or when that cannot be asked.
+    pub cloaked: u32,
+    pub titled: bool,
+}
+
+/// `IsAppWindow` of `_windows.ps1`: shown, owned by none, no tool window, not cloaked (a suspended UWP app's, or one of
+/// another virtual desktop) and titled.
+pub fn is_app_window(window: WindowLooks) -> bool {
+    const TOOL_WINDOW: u32 = 0x80;
+    window.visible
+        && !window.owned
+        && window.ex_style & TOOL_WINDOW == 0
+        && window.cloaked == 0
+        && window.titled
+}
+
 /// `GetSystemPowerStatus`: BatteryFlag 128 is no battery, 8 charging and 255 unknown, which says nothing (None).
 pub fn windows_battery(flag: u8, ac_line: u8, percent: u8, seconds_left: u32) -> Option<Battery> {
     if flag == 255 {

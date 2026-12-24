@@ -12,8 +12,8 @@ use beekeeper_core::scroll::service::ScrollSystem;
 use serde_json::Value;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
-    DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
@@ -31,10 +31,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GW_OWNER, GetClassNameW, GetCursorPos, GetForegroundWindow,
-    GetWindow, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, PostMessageW, SC_CLOSE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
-    ShowWindow, WM_SYSCOMMAND,
+    EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetCursorPos,
+    GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SC_CLOSE,
+    SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WM_SYSCOMMAND,
 };
 
 use crate::process::{run, spawn, stopped};
@@ -554,17 +554,28 @@ pub(crate) fn app_pid(window: HWND) -> u32 {
     core.pid
 }
 
-/// Stops at the first window of the program that a user sees: shown (a minimized one too), owned by none, titled.
+/// What `parse::is_app_window` reads of a window.
+fn looks(window: HWND) -> parse::WindowLooks {
+    let mut cloaked = 0u32;
+    // SAFETY: the handle may be gone, which these answer; the value is written into the four bytes given.
+    unsafe {
+        let asked =
+            DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast(), 4);
+        parse::WindowLooks {
+            visible: IsWindowVisible(window) != 0,
+            owned: !GetWindow(window, GW_OWNER).is_null(),
+            ex_style: GetWindowLongW(window, GWL_EXSTYLE) as u32,
+            cloaked: if asked >= 0 { cloaked } else { 0 },
+            titled: GetWindowTextLengthW(window) > 0,
+        }
+    }
+}
+
+/// Stops at the first window of the program that a user sees (a minimized one too), as the list of windows has them.
 unsafe extern "system" fn window_of(window: HWND, search: LPARAM) -> i32 {
     // SAFETY: `search` is the `WindowOf` that `activate` passes, which outlives the enumeration.
     let search = unsafe { &mut *(search as *mut WindowOf) };
-    // SAFETY: the handle that the enumeration gives.
-    let seen = unsafe {
-        IsWindowVisible(window) != 0
-            && GetWindow(window, GW_OWNER).is_null()
-            && GetWindowTextLengthW(window) > 0
-    };
-    if seen && app_pid(window) == search.pid {
+    if parse::is_app_window(looks(window)) && app_pid(window) == search.pid {
         search.window = window;
         return 0;
     }
