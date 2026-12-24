@@ -42,6 +42,8 @@ export const KeptTurnSchema = z
     at: z.number().int().min(0),
     commandId: z.string().min(1).max(64).nullable(),
     weather: WeatherCueSchema.optional(),
+    /** Its words are given to no model after a restart either: what said so (a timer's name) is not kept. */
+    local: z.literal(true).optional(),
   })
   .strict();
 

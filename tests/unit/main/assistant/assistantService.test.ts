@@ -1320,6 +1320,13 @@ describe('a search that goes on to a second step', () => {
     return { add, clear, notes };
   }
 
+  it('saves a note said after a greeting as it was said, "now" and all (c-wire 234819 F2)', async () => {
+    const { add, notes } = oneNote();
+    const { service } = setup({ notes });
+    await service.submit('hey, take a note Call Mom now', 'text');
+    expect(add).toHaveBeenCalledExactlyOnceWith('Call Mom now');
+  });
+
   it('keeps the capitals of an address and of a note said after a search', async () => {
     const link = setup();
     await link.service.submit('search for cats and open https://youtu.be/dQw4w9WgXcQ', 'text');
