@@ -22,8 +22,9 @@ export interface CommandEngine {
 const SCORE_EPSILON = 1e-9;
 /** A score from which a command is sure of the words. */
 const SURE_SCORE = 0.9;
-/** Greetings before a request and "now" after it ("hey there, open chrome", "take a screenshot now"): read without them when no command is sure with them. */
-const AROUND_A_REQUEST = /^(?:(?:hey|hi|hello|yo|alright|all right)(?: there)?[\s,]+)+|\s+now$/g;
+/** Greetings before a request ("hey there, open chrome"), and "now" after it ("take a screenshot now"): read without them when no command is sure with them. */
+const GREETING = /^(?:(?:hey|hi|hello|yo|alright|all right)(?: there)?[\s,]+)+/;
+const NOW = /\s+now$/;
 
 function beats(
   candidate: { module: AnyCommandModule; score: number },
@@ -80,11 +81,17 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
         });
       let best = read(input);
       let used = input;
-      const bare = input.text.replace(AROUND_A_REQUEST, '');
-      if ((best === null || best.score < SURE_SCORE) && bare !== input.text && bare !== '') {
-        const plain = { raw: input.raw, text: bare, tokens: bare.split(' ') };
-        const again = read(plain);
-        if (again !== null && again.score >= SURE_SCORE) [best, used] = [again, plain];
+      if (best === null || best.score < SURE_SCORE) {
+        // Without the greeting first, and without "now" only if that is not enough: a note said after a greeting keeps its "now".
+        const greeted = input.text.replace(GREETING, '');
+        for (const bare of [greeted, greeted.replace(NOW, '')]) {
+          if (bare === input.text || bare === '') continue;
+          const plain = { raw: input.raw, text: bare, tokens: bare.split(' ') };
+          const again = read(plain);
+          if (again === null || again.score < SURE_SCORE) continue;
+          [best, used] = [again, plain];
+          break;
+        }
       }
       return best === null
         ? null

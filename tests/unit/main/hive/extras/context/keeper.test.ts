@@ -180,6 +180,23 @@ describe('the kept conversation', () => {
     expect(earlierRequests(await restart(w.files, rows))).toBe('');
   });
 
+  it('gives no model, after restarts either, the words of a timer that was named before "timer" (c-wire 234819 F1)', async () => {
+    const w = setup();
+    const words = 'start a 10 minute blood test timer';
+    const slots = { action: 'start', durationMs: 600_000, label: 'Blood test' };
+    w.state.turns = [turn('a', { commandId: 'timer', text: words, slots })];
+    await w.keeper.sync();
+    const rows = [row('a', { commandId: 'timer', text: words })];
+    const once = await restart(w.files, rows);
+    expect(once).toHaveLength(1);
+    expect(earlierRequests(once)).toBe('');
+    // Kept again from what was brought back, which has no slots any more.
+    const again = setup(w.files);
+    again.state.turns = once;
+    await again.keeper.sync();
+    expect(earlierRequests(await restart(w.files, rows))).toBe('');
+  });
+
   it('keeps the weather follow-up only when all of what it asked is kept as it was', async () => {
     const w = setup();
     w.state.turns = [turn('a', { ...WEATHER, context: { place: 'x\ny', focusDay: 1 } })];
