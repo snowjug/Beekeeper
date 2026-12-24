@@ -8,11 +8,14 @@ use super::engine::{
 };
 use super::stitch::Frame;
 use super::target::{ScreenWindow, pick_target, top_at};
+use crate::actions::Picture;
 use crate::guardian::off_limits;
 
 /// What the screen under the pointer shows.
 #[derive(Debug, Clone, Default)]
 pub struct Screen {
+    /// The whole of it, in its pixels.
+    pub monitor: Area,
     /// The part of it that is free of the taskbar.
     pub work: Area,
     /// Its windows, the topmost first.
@@ -41,6 +44,8 @@ pub struct Target {
     pub id: u64,
     pub pid: u32,
     pub app: String,
+    /// The part of the picture's screen that is free of the taskbar.
+    pub work: Area,
 }
 
 /// The window that a picture of the screen taken now shows on top, which a scroll capture of that picture scrolls.
@@ -50,7 +55,43 @@ pub fn under(screen: &Screen) -> Option<Target> {
         id: window.id,
         pid: window.pid,
         app: window.app.clone(),
+        work: screen.work,
     })
+}
+
+/// What a picture of the screen shows, noted as it was taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    /// The screen it is of, in its pixels.
+    pub screen: Area,
+    /// The window on top of it, which "Scroll capture" scrolls.
+    pub target: Option<Target>,
+}
+
+/// Takes a picture of the screen under the pointer with `take` and notes what it shows, looked at as it is taken.
+/// Nothing is noted where that cannot be told, as when the pointer goes to another screen meanwhile.
+pub fn picture_shown<E>(
+    system: Option<&mut (dyn ScrollSystem + '_)>,
+    take: impl FnOnce() -> Result<Picture, E>,
+) -> Result<Picture, E> {
+    let Some(system) = system else {
+        return take();
+    };
+    let before = system.screen().ok();
+    let mut picture = take()?;
+    let after = system.screen().ok();
+    picture.shows = before
+        .filter(|before| {
+            let screen = before.monitor;
+            after.is_some_and(|after| after.monitor == screen)
+                && u32::try_from(screen.width) == Ok(picture.width)
+                && u32::try_from(screen.height) == Ok(picture.height)
+        })
+        .map(|before| Shown {
+            screen: before.monitor,
+            target: under(&before),
+        });
+    Ok(picture)
 }
 
 #[derive(Debug)]
@@ -223,7 +264,7 @@ pub fn capture(
         return Outcome::Nothing;
     };
     let Some((window, area)) =
-        pick_target(std::slice::from_ref(&window), screen.work, Some(window.id))
+        pick_target(std::slice::from_ref(&window), target.work, Some(window.id))
     else {
         return Outcome::Nothing;
     };

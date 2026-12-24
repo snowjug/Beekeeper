@@ -1,11 +1,14 @@
 //! A whole scroll capture on a fake desktop: the window of the picture and no other, never one that is off limits, and
 //! the user's keys stop it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use beekeeper_core::actions::Picture;
 use beekeeper_core::scroll::engine::{Area, Point, ScrollEnd};
-use beekeeper_core::scroll::service::{Outcome, Screen, ScrollSystem, Target, capture, under};
+use beekeeper_core::scroll::service::{
+    Outcome, Screen, ScrollSystem, Shown, Target, capture, picture_shown, under,
+};
 use beekeeper_core::scroll::stitch::Frame;
 use beekeeper_core::scroll::target::ScreenWindow;
 use serde_json::{Value, json};
@@ -13,6 +16,20 @@ use serde_json::{Value, json};
 const WIDTH: usize = 240;
 const VIEW: usize = 300;
 const ROWS: usize = 1200;
+
+/// The screens side by side: the window is on the left one.
+const LEFT: Area = Area {
+    x: 0,
+    y: 0,
+    width: 1024,
+    height: 768,
+};
+const RIGHT: Area = Area {
+    x: 1024,
+    y: 0,
+    width: 1024,
+    height: 768,
+};
 
 fn mix(value: u32) -> u8 {
     let mut mixed = (value ^ (value >> 16)).wrapping_mul(0x45d_9f3b);
@@ -49,6 +66,8 @@ struct Desk {
     /// The settings from this many turns on, and the pictures taken until then; 0 turns is the first activation.
     change: Option<(usize, Value)>,
     grabbed_until_change: usize,
+    /// The screen that the pointer is on.
+    pointer_on: Rc<Cell<Area>>,
 }
 
 impl Desk {
@@ -68,6 +87,7 @@ impl Desk {
             settings: Rc::new(RefCell::new(json!({}))),
             change: None,
             grabbed_until_change: 0,
+            pointer_on: Rc::new(Cell::new(LEFT)),
         }
     }
 
@@ -104,12 +124,8 @@ impl Desk {
 impl ScrollSystem for Desk {
     fn screen(&mut self) -> Result<Screen, String> {
         Ok(Screen {
-            work: Area {
-                x: 0,
-                y: 0,
-                width: 1024,
-                height: 768,
-            },
+            monitor: self.pointer_on.get(),
+            work: self.pointer_on.get(),
             windows: vec![self.window()],
             front: Some(7),
         })
@@ -159,7 +175,51 @@ fn target() -> Target {
         id: 7,
         pid: 70,
         app: "notepad".to_string(),
+        work: LEFT,
     }
+}
+
+fn shot() -> Picture {
+    Picture {
+        png: Vec::new(),
+        width: LEFT.width as u32,
+        height: LEFT.height as u32,
+        shows: None,
+    }
+}
+
+#[test]
+fn a_picture_notes_the_screen_and_window_it_shows() {
+    let mut desk = Desk::new();
+    let picture = picture_shown(Some(&mut desk), || Ok::<_, ()>(shot())).unwrap();
+    let shown = Shown {
+        screen: LEFT,
+        target: Some(target()),
+    };
+    assert_eq!(picture.shows, Some(shown));
+
+    // The pointer went to the other screen while the picture was taken: which one it shows cannot be told.
+    let pointer = desk.pointer_on.clone();
+    let picture = picture_shown(Some(&mut desk), || {
+        pointer.set(RIGHT);
+        Ok::<_, ()>(shot())
+    })
+    .unwrap();
+    assert_eq!(picture.shows, None);
+}
+
+#[test]
+fn a_scroll_stays_on_the_screen_of_the_picture() {
+    let mut desk = Desk::new();
+    let picture = picture_shown(Some(&mut desk), || Ok::<_, ()>(shot())).unwrap();
+    let target = picture.shows.and_then(|shows| shows.target).unwrap();
+    // While it is saved, and until "Scroll capture", the pointer goes to the other screen.
+    desk.pointer_on.set(RIGHT);
+    let outcome = capture(&mut desk, &target, &|| json!({}), 1.0, &|| false);
+    let Outcome::Picture { frame, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(frame.height, ROWS);
 }
 
 #[test]

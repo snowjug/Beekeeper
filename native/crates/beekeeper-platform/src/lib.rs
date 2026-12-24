@@ -38,7 +38,7 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::scroll::service::ScrollSystem;
+use beekeeper_core::scroll::service::{ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
 
 pub use clipboard::copy_text;
@@ -308,7 +308,8 @@ impl Platform for SystemPlatform {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let back = self.aside.get().map(|aside| aside());
-        let picture = os::capture();
+        let mut system = os::scroll_system().ok();
+        let picture = picture_shown(system.as_deref_mut(), os::capture);
         if let Some(back) = back {
             back();
         }

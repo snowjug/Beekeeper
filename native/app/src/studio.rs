@@ -8,7 +8,7 @@ use base64::engine::general_purpose::STANDARD;
 use beekeeper_core::actions::{Picture, Platform, Ticket};
 use beekeeper_core::bar::{HideReason, Rect, pick_screen};
 use beekeeper_core::scroll::engine::ScrollEnd;
-use beekeeper_core::scroll::service::{Outcome, Target, capture, under};
+use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{Session, Taken, keep_long, new_capture, result};
 use beekeeper_platform::{SystemPlatform, picture_of, stopping};
@@ -36,8 +36,11 @@ struct Area {
 struct Open {
     session: Session,
     area: Area,
-    /// The window under the picture, which "Scroll capture" scrolls.
-    target: Option<Target>,
+}
+
+/// The window under the picture, which "Scroll capture" scrolls.
+fn target_of(picture: &Picture) -> Option<&Target> {
+    picture.shows.as_ref()?.target.as_ref()
 }
 
 #[derive(Default)]
@@ -78,26 +81,14 @@ fn shown(app: &AppHandle, picture: &Picture, saved: Option<String>, settings: &V
     if settings["capture"]["openStudio"] == false {
         return;
     }
-    // The screen is still as the picture shows it.
-    let target = window_under(app);
-    if let Err(error) = open(app, picture, saved, target) {
+    if let Err(error) = open(app, picture, saved) {
         eprintln!("The preview could not be opened: {error}");
     }
 }
 
-/// The window that a scroll capture of a picture taken now would scroll, where that can be done.
-fn window_under(app: &AppHandle) -> Option<Target> {
-    let mut system = app.state::<SystemPlatform>().scroll_system().ok()?;
-    under(&system.screen().ok()?)
-}
-
-fn open(
-    app: &AppHandle,
-    picture: &Picture,
-    saved: Option<String>,
-    target: Option<Target>,
-) -> tauri::Result<()> {
-    let Some(area) = area_under_pointer(app)? else {
+fn open(app: &AppHandle, picture: &Picture, saved: Option<String>) -> tauri::Result<()> {
+    let screen = picture.shows.as_ref().map(|shows| shows.screen);
+    let Some(area) = area_for(app, screen)? else {
         return Ok(());
     };
     let session = Session::new(
@@ -106,11 +97,7 @@ fn open(
         saved,
         Utc::now().timestamp_millis(),
     );
-    let open = Open {
-        session,
-        area,
-        target,
-    };
+    let open = Open { session, area };
     let shown = describe(app, &open);
     *app.state::<Studio>().lock() = Some(open);
     // A page that is there listens; a new one asks for the session when it starts.
@@ -144,9 +131,11 @@ fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     Ok(window)
 }
 
-/// The work area of the screen that the pointer is on.
-fn area_under_pointer(app: &AppHandle) -> tauri::Result<Option<Area>> {
-    let cursor = app.cursor_position()?;
+/// The work area of the screen that the picture is of, else of the one that the pointer is on.
+fn area_for(
+    app: &AppHandle,
+    screen: Option<beekeeper_core::scroll::engine::Area>,
+) -> tauri::Result<Option<Area>> {
     let monitors = app.available_monitors()?;
     let screens: Vec<Rect> = monitors
         .iter()
@@ -160,7 +149,23 @@ fn area_under_pointer(app: &AppHandle) -> tauri::Result<Option<Area>> {
             }
         })
         .collect();
-    Ok(pick_screen(&screens, cursor.x, cursor.y).map(|at| {
+    let taken = screen.and_then(|screen| {
+        let screen = Rect {
+            x: f64::from(screen.x),
+            y: f64::from(screen.y),
+            width: f64::from(screen.width),
+            height: f64::from(screen.height),
+        };
+        screens.iter().position(|each| *each == screen)
+    });
+    let at = match taken {
+        Some(at) => Some(at),
+        None => {
+            let cursor = app.cursor_position()?;
+            pick_screen(&screens, cursor.x, cursor.y)
+        }
+    };
+    Ok(at.map(|at| {
         let work = monitors[at].work_area();
         Area {
             position: work.position,
@@ -172,11 +177,7 @@ fn area_under_pointer(app: &AppHandle) -> tauri::Result<Option<Area>> {
 
 /// The page's `StudioSession`.
 fn describe(app: &AppHandle, open: &Open) -> Value {
-    let Open {
-        session,
-        area,
-        target,
-    } = open;
+    let Open { session, area } = open;
     let look = shell::appearance(app);
     let capture = app.state::<Shell>().settings()["capture"].clone();
     let logical = |pixels: f64| (pixels / area.scale).round();
@@ -199,7 +200,7 @@ fn describe(app: &AppHandle, open: &Open) -> Value {
         "theme": look["theme"],
         "accent": look["accent"],
         "appearanceSeq": look["seq"],
-        "scrollable": target.is_some(),
+        "scrollable": target_of(&session.picture).is_some(),
     })
 }
 
@@ -316,11 +317,15 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
         .lock()
         .as_ref()
         .filter(|open| input["sessionId"] == open.session.id.as_str())
-        .map(|open| (open.target.clone(), open.area.scale));
-    let Some((target, scale)) = found else {
+        .map(|open| (open.session.picture.shows.clone(), open.area.scale));
+    let Some((shows, scale)) = found else {
         return result(false, "That screenshot is closed.");
     };
-    let Some(target) = target else {
+    let Some(Shown {
+        screen,
+        target: Some(target),
+    }) = shows
+    else {
         return json!({ "ok": false });
     };
     let shell = app.state::<Shell>();
@@ -356,7 +361,12 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
     }
     let message = match outcome {
         Ok(Outcome::Picture { frame, end }) => match picture_of(&frame) {
-            Ok(picture) => {
+            Ok(mut picture) => {
+                // It opens on the screen of the picture that was scrolled.
+                picture.shows = Some(Shown {
+                    screen,
+                    target: None,
+                });
                 open_long(app, &picture, &shell.settings());
                 let partial = matches!(
                     end,
@@ -403,7 +413,7 @@ fn open_long(app: &AppHandle, picture: &Picture, settings: &Value) {
     if kept.unsaved {
         desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
     }
-    if let Err(error) = open(app, picture, kept.saved, None) {
+    if let Err(error) = open(app, picture, kept.saved) {
         eprintln!("The preview could not be opened: {error}");
     }
 }

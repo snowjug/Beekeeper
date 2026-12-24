@@ -160,6 +160,7 @@ impl Platform for Fake {
             png: vec![1],
             width: 1920,
             height: 1080,
+            shows: None,
         })
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
@@ -744,6 +745,7 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
         png: vec![1],
         width: 1,
         height: 2,
+        shows: None,
     };
     let settings = json!({ "capture": { "autoCopy": true } });
     // Read-only mode came on while it scrolled.
@@ -770,6 +772,7 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         png: png(0),
         width: 1,
         height: 1,
+        shows: None,
     };
     let saved = Some("/pictures/shot.png".to_string());
     let mut session = Session::new("s".to_string(), picture, saved, NOW);

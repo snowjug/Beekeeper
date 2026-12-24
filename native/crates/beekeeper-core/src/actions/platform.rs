@@ -3,6 +3,7 @@
 
 use crate::apps::InstalledApp;
 use crate::processes::RunningProcess;
+use crate::scroll::service::Shown;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -225,6 +226,8 @@ pub struct Picture {
     pub png: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    /// What it shows, where that could be told as it was taken.
+    pub shows: Option<Shown>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

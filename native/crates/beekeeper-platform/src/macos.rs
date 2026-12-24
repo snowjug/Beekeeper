@@ -60,7 +60,12 @@ pub(crate) fn capture() -> Result<Picture, SystemError> {
     }
     let png = png.map_err(|_| screen::not_captured())?;
     let (width, height) = screen::png_size(&png).ok_or_else(screen::not_captured)?;
-    Ok(Picture { png, width, height })
+    Ok(Picture {
+        png,
+        width,
+        height,
+        shows: None,
+    })
 }
 
 /// Where the screen under the pointer is, in the global points that `screencapture -R` takes.
