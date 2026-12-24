@@ -6,14 +6,15 @@ use beekeeper_core::bar::HideReason;
 use beekeeper_core::commands::awaits_answer;
 use beekeeper_core::dictation::controller::Cancel;
 use beekeeper_core::failure::{failure_from_window, log_scope};
-use beekeeper_core::speech::{language, recording, speak_request};
+use beekeeper_core::speech::{language, open_mic_settings, recording, speak_request};
 use beekeeper_core::{ipc as contract, settings};
+use beekeeper_platform::SystemPlatform;
 use serde_json::{Value, json};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::ask;
-use crate::desk::Desk;
+use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
 use crate::shell::{self, Shell};
@@ -184,6 +185,17 @@ pub fn ipc(
         // Focus mode is not in Rust yet.
         "focus:status" => json!({ "active": false }),
         "speech:status" => app.state::<Speech>().status_for(role),
+        "os:openMicSettings" => {
+            let app = app.clone();
+            // Off the main thread: opening them can take a few seconds.
+            tauri::async_runtime::spawn_blocking(move || {
+                let platform = app.state::<SystemPlatform>();
+                if let Err(why) = open_mic_settings(platform.inner(), std::env::consts::OS) {
+                    desk::notify(&app, "Microphone", &why);
+                }
+            });
+            Value::Bool(true)
+        }
         "speech:preload" => {
             app.state::<Speech>().preload(&input, &shell.settings());
             Value::Null

@@ -9,6 +9,9 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::actions::Platform;
+use crate::apps::{AppKind, InstalledApp};
+
 /// The sample rate that Whisper hears.
 pub const WHISPER_SAMPLE_RATE: u32 = 16_000;
 /// The pack of the natural voice.
@@ -61,6 +64,18 @@ pub fn pack_ready(root: &Path, pack: &str) -> bool {
                 std::fs::metadata(folder.join(&file.name)).is_ok_and(|m| m.len() == file.bytes)
             })
         })
+}
+
+/// Opens the system's privacy switch of the microphone (`os:openMicSettings`); `os` is as `std::env::consts::OS`. The
+/// error is what to tell the user.
+pub fn open_mic_settings(platform: &dyn Platform, os: &str) -> Result<(), String> {
+    let page = match os {
+        "windows" => "ms-settings:privacy-microphone",
+        "macos" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+        _ => return Err("Allow the microphone in your system's sound settings.".to_string()),
+    };
+    let app = InstalledApp::new("Settings", AppKind::Builtin, page);
+    platform.launch_app(&app).map_err(|error| error.message)
 }
 
 /// The speech state that each page heard last, from `speech:status` or `speech:state`.
