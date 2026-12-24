@@ -1865,6 +1865,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   desktop or the taskbar, to close as its close button does; "switch to" only brings a window forward.
 - "Pause", "next song" and the like press the system's media keys or ask the player that runs (Windows' media session,
   `playerctl`, Spotify or Music on macOS).
+- It shuts down, restarts or puts the PC to sleep only after a yes within two minutes, and then ten seconds later, so
+  that the card's Cancel, Esc or "stop" can still end it. The Recycle Bin is emptied only after such a yes. Neither is
+  done in read-only mode.
 - A screenshot is taken only when a request or the Studio's "New capture" asks for one, of the screen under the pointer,
   with Beekeeper's own windows left out, and saved as a new file in Pictures/Beekeeper (never over another); nothing is
   sent anywhere. "New capture" keeps the picture in memory alone when "Save automatically" is off, unless "Open
@@ -1882,8 +1885,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   it too: what was scrolled is only shown, neither saved nor copied. A rule or the blackout switched on meanwhile stops
   it as well: nothing is turned or taken after that.
 - Esc or "stop" ends everything under way, and a newer request ends the request before it: nothing more is opened,
-  closed or changed for it, and a helper that runs for it is ended. A force close that you said yes to runs until Esc,
-  "stop" or its Cancel; a newer request does not end it.
+  closed or changed for it, and a helper that runs for it is ended. What you said yes to (a force close, a shutdown's
+  countdown) goes on until Esc, "stop" or its Cancel; a newer request does not end it.
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
   held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
   questions on this PC" on, a request that no command reads is not sent to a search engine either.

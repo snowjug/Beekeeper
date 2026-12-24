@@ -4,7 +4,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
+    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, PowerAction, SettingsPage, SystemError,
+    Volume,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp, windows_builtins};
 use beekeeper_core::processes::RunningProcess;
@@ -20,7 +21,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ReleaseDC, SRCCOPY, SelectObject,
 };
-use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows_sys::Win32::System::Power::{
+    GetSystemPowerStatus, SYSTEM_POWER_STATUS, SetSuspendState,
+};
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
@@ -29,7 +32,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput,
     VK_MEDIA_NEXT_TRACK, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
 };
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::Shell::{
+    SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW, SHQUERYRBINFO,
+    SHQueryRecycleBinW, ShellExecuteW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetCursorPos,
     GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
@@ -804,4 +810,67 @@ pub(crate) fn lock() -> Result<(), SystemError> {
         ));
     }
     Ok(())
+}
+
+fn failed(message: &str) -> SystemError {
+    SystemError::new(ErrorKind::Failed, message)
+}
+
+pub(crate) fn empty_bin() -> Result<(), SystemError> {
+    if stopped() {
+        return Err(failed("Stopped."));
+    }
+    // SAFETY: the structure says its size, and is written by the call.
+    let (asked, items) = unsafe {
+        let mut info: SHQUERYRBINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<SHQUERYRBINFO>() as u32;
+        let asked = SHQueryRecycleBinW(std::ptr::null(), &mut info);
+        (asked, info.i64NumItems)
+    };
+    // Emptying an empty bin fails.
+    if asked >= 0 && items == 0 {
+        return Ok(());
+    }
+    let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
+    // SAFETY: no window and no drive: every bin of the user.
+    if unsafe { SHEmptyRecycleBinW(std::ptr::null_mut(), std::ptr::null(), flags) } < 0 {
+        return Err(failed("Windows could not empty it."));
+    }
+    Ok(())
+}
+
+pub(crate) fn power(action: PowerAction) -> Result<(), SystemError> {
+    let switch = match action {
+        PowerAction::Shutdown => "/s",
+        PowerAction::Restart => "/r",
+        PowerAction::Sleep => {
+            if stopped() {
+                return Err(failed("Stopped."));
+            }
+            // Returns once the PC woke up again. SAFETY: no pointers.
+            return if unsafe { SetSuspendState(false, false, false) } {
+                Ok(())
+            } else {
+                Err(failed("Windows did not go to sleep."))
+            };
+        }
+    };
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let shutdown = PathBuf::from(root).join("System32\\shutdown.exe");
+    let ran = run(&shutdown.to_string_lossy(), &[switch, "/t", "0"], TIMEOUT)?;
+    if ran.success {
+        Ok(())
+    } else {
+        Err(failed("Windows refused."))
+    }
+}
+
+pub(crate) fn open_settings_page(page: SettingsPage) -> Result<(), SystemError> {
+    let address = match page {
+        SettingsPage::Wifi => "ms-settings:network-wifi",
+        SettingsPage::Bluetooth => "ms-settings:bluetooth",
+        SettingsPage::Display => "ms-settings:display",
+        SettingsPage::Sound => "ms-settings:sound",
+    };
+    launch(&InstalledApp::new("Settings", AppKind::Builtin, address))
 }

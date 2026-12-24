@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
+    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, PowerAction, SettingsPage, SystemError,
+    Volume,
 };
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
@@ -479,6 +480,41 @@ pub(crate) fn set_dark_mode(_: &SystemPlatform, dark: Option<bool>) -> Result<bo
         TIMEOUT,
     )?;
     if set.success { Ok(dark) } else { Err(failed()) }
+}
+
+pub(crate) fn empty_bin() -> Result<(), SystemError> {
+    if run("gio", &["trash", "--empty"], TIMEOUT)?.success {
+        Ok(())
+    } else {
+        Err(unsupported("The Trash could not be emptied."))
+    }
+}
+
+pub(crate) fn power(action: PowerAction) -> Result<(), SystemError> {
+    let verb = match action {
+        PowerAction::Shutdown => "poweroff",
+        PowerAction::Restart => "reboot",
+        PowerAction::Sleep => "suspend",
+    };
+    if run("systemctl", &[verb], TIMEOUT)?.success {
+        Ok(())
+    } else {
+        Err(unsupported("The system refused."))
+    }
+}
+
+pub(crate) fn open_settings_page(page: SettingsPage) -> Result<(), SystemError> {
+    let panel = match page {
+        SettingsPage::Wifi => "wifi",
+        SettingsPage::Bluetooth => "bluetooth",
+        SettingsPage::Display => "display",
+        SettingsPage::Sound => "sound",
+    };
+    if start("gnome-control-center", &[panel]) {
+        Ok(())
+    } else {
+        Err(unsupported("Open your system settings."))
+    }
 }
 
 pub(crate) fn lock() -> Result<(), SystemError> {

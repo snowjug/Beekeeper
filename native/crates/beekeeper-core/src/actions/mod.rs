@@ -21,11 +21,11 @@ mod weather;
 mod web;
 
 use confirm::Done;
-pub use confirm::{Confirmations, Pending, confirm};
+pub use confirm::{Confirmations, Pending, confirm, counted_down};
 pub use notes::{Note, NoteBook};
 pub use platform::{
-    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
-    SystemInfo, Volume,
+    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, PowerAction,
+    SettingsPage, SystemError, SystemInfo, Volume,
 };
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
@@ -220,17 +220,18 @@ impl Run<'_> {
         speech: String,
     ) -> Outcome {
         let confirm_id = (self.new_id)();
-        let card = self.card(
-            "confirm",
-            json!({
-                "confirmId": confirm_id,
-                "action": action,
-                "title": title,
-                "detail": detail,
-                "confirmLabel": confirm_label,
-                "danger": true,
-            }),
-        );
+        let mut card = json!({
+            "confirmId": confirm_id,
+            "action": action,
+            "title": title,
+            "detail": detail,
+            "confirmLabel": confirm_label,
+            "danger": true,
+        });
+        if let Some(seconds) = pending.countdown_seconds() {
+            card["countdownSeconds"] = json!(seconds);
+        }
+        let card = self.card("confirm", card);
         {
             let mut confirms = lock(self.confirms);
             // Esc, "stop" or a newer request may have ended this one while it ran: no question is left waiting then.
@@ -491,6 +492,9 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "brightness" => system::brightness(slots, run),
         "lock" => system::lock(run),
         "dark-mode" => system::dark_mode(slots, run),
+        "power" => system::power(slots, run),
+        "recycle-bin" => system::recycle_bin(run),
+        "settings-pages" => system::settings_page(slots, run),
         "dictate" => system::dictate(run),
         "repeat" => answers::repeat(run),
         "copy-that" => answers::copy_that(run),

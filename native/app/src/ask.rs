@@ -1,5 +1,7 @@
 //! Requests and the buttons of cards: they can take a while, so they run off the main thread.
 
+use std::time::Duration;
+
 use beekeeper_core::actions::{self, Machine, Platform, Ticket};
 use beekeeper_core::security::safe_url;
 use beekeeper_platform::{SystemPlatform, copy_text, stopping};
@@ -8,7 +10,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::desk::{self, Desk};
-use crate::shell::Shell;
+use crate::shell::{self, ASSISTANT, Shell};
 use crate::studio;
 
 /// Answers with the app's machine; `ticket` ends what runs, its helpers too.
@@ -52,6 +54,21 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
     })
 }
 
+/// Does what was agreed to when its countdown ends, unless it was cancelled meanwhile, and puts what came of it in the
+/// countdown's place.
+fn count_down(app: &AppHandle, id: String, card: &Value, ticket: Ticket) {
+    let at = |name: &str| card[name].as_i64().unwrap_or_default();
+    let wait = Duration::from_millis(at("endsAt").saturating_sub(at("startedAt")).max(0) as u64);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(wait);
+        let replacement =
+            with_machine(&app, &ticket, |machine| actions::counted_down(&id, machine));
+        let update = json!({ "confirmId": id, "replacement": replacement });
+        shell::send(&app, ASSISTANT, "assistant:cardUpdate", update);
+    });
+}
+
 /// Opens an address that the app would open.
 fn open(app: &AppHandle, url: Option<&str>) -> bool {
     url.and_then(safe_url)
@@ -79,7 +96,11 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 .ok_or("Invalid input for assistant:confirm")?;
             // The yes to a question: only a stop ends it.
             let ticket = app.state::<Desk>().stops.confirmed();
-            with_machine(app, &ticket, |machine| actions::confirm(id, machine))
+            let answer = with_machine(app, &ticket, |machine| actions::confirm(id, machine));
+            if answer["status"] == "countdown" {
+                count_down(app, id.to_string(), &answer["card"], ticket);
+            }
+            answer
         }
         "assistant:cancelPending" => {
             let cancelled = app

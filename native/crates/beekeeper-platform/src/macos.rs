@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
+    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, PowerAction, SettingsPage, SystemError,
+    Volume,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::processes::RunningProcess;
@@ -332,6 +333,43 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
         program.pid
     ))
     .map(|_| ())
+}
+
+pub(crate) fn empty_bin() -> Result<(), SystemError> {
+    tell(
+        "Finder",
+        "empty the trash",
+        "The Trash could not be emptied.",
+    )
+}
+
+pub(crate) fn power(action: PowerAction) -> Result<(), SystemError> {
+    let verb = match action {
+        PowerAction::Shutdown => "shut down",
+        PowerAction::Restart => "restart",
+        PowerAction::Sleep => "sleep",
+    };
+    tell("System Events", verb, "macOS refused.")
+}
+
+fn tell(app: &str, what: &str, refused: &str) -> Result<(), SystemError> {
+    let script = format!("tell application \"{app}\" to {what}");
+    if run("/usr/bin/osascript", &["-e", &script], TIMEOUT)?.success {
+        Ok(())
+    } else {
+        Err(unsupported(refused))
+    }
+}
+
+pub(crate) fn open_settings_page(page: SettingsPage) -> Result<(), SystemError> {
+    let pane = match page {
+        SettingsPage::Wifi => "com.apple.wifi-settings-extension",
+        SettingsPage::Bluetooth => "com.apple.BluetoothSettings",
+        SettingsPage::Display => "com.apple.Displays-Settings.extension",
+        SettingsPage::Sound => "com.apple.Sound-Settings.extension",
+    };
+    let address = format!("x-apple.systempreferences:{pane}");
+    launch(&InstalledApp::new("Settings", AppKind::Builtin, &address))
 }
 
 /// Sleeping the display locks the Mac when it asks for a password at once, which is its setting by default.

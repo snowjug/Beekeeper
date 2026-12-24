@@ -137,6 +137,27 @@ pub trait Platform {
     fn apps_unlisted(&self) -> Option<SystemError> {
         None
     }
+    /// Deletes everything in the Recycle Bin (the Trash) for good.
+    fn empty_bin(&self) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "The bin can't be emptied here.",
+        ))
+    }
+    /// Shuts down, restarts or puts the PC to sleep at once.
+    fn power(&self, _action: PowerAction) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "That can't be done here.",
+        ))
+    }
+    /// Opens the system's settings at a page.
+    fn open_settings_page(&self, _page: SettingsPage) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Open your system settings.",
+        ))
+    }
     /// Plays, pauses, stops or skips what plays.
     fn control_media(&self, _action: MediaAction) -> Result<MediaOutcome, SystemError> {
         Err(SystemError::new(
@@ -234,6 +255,22 @@ pub struct Picture {
     pub shows: Option<Shown>,
     /// The latest capture for Capture Studio that had been asked for when it was taken.
     pub asked: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerAction {
+    Shutdown,
+    Restart,
+    Sleep,
+}
+
+/// The system's settings pages that requests name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsPage {
+    Wifi,
+    Bluetooth,
+    Display,
+    Sound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

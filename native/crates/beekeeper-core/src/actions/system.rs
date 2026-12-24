@@ -1,8 +1,9 @@
-//! Volume, brightness, lock and stop (`commands/system-control`, `commands/assistant/stop.ts`).
+//! Volume, brightness, lock and stop (`commands/system-control`, `commands/assistant/stop.ts`), shutting down, the
+//! Recycle Bin and the settings pages.
 
 use serde_json::{Value, json};
 
-use super::{ErrorKind, Outcome, Run, Volume};
+use super::{ErrorKind, Outcome, Pending, PowerAction, Run, SettingsPage, Volume};
 
 fn number(slots: &Value, name: &str) -> i16 {
     slots[name]
@@ -142,6 +143,53 @@ pub(super) fn brightness(slots: &Value, run: &Run) -> Outcome {
         auto_close_ms: Some(2500),
         ..Outcome::default()
     }
+}
+
+pub(super) fn recycle_bin(run: &Run) -> Outcome {
+    run.ask_first(
+        Pending::EmptyBin,
+        "empty-recycle-bin",
+        "Empty the Recycle Bin?",
+        Some("Everything in it is deleted for good."),
+        "Empty Recycle Bin",
+        "Empty the Recycle Bin for good?".to_string(),
+    )
+}
+
+/// Asked first; after the yes there are seconds left to cancel.
+pub(super) fn power(slots: &Value, run: &Run) -> Outcome {
+    let action = match slots["action"].as_str() {
+        Some("shutdown") => PowerAction::Shutdown,
+        Some("restart") => PowerAction::Restart,
+        _ => PowerAction::Sleep,
+    };
+    let words = action.words();
+    run.ask_first(
+        Pending::Power(action),
+        words.action,
+        words.question,
+        Some(&words.detail()),
+        words.label,
+        words.speech.to_string(),
+    )
+}
+
+pub(super) fn settings_page(slots: &Value, run: &Run) -> Outcome {
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let (page, label, icon) = match slots["page"].as_str() {
+        Some("wifi") => (SettingsPage::Wifi, "Wi-Fi", "wifi"),
+        Some("bluetooth") => (SettingsPage::Bluetooth, "Bluetooth", "bluetooth"),
+        Some("display") => (SettingsPage::Display, "Display", "display"),
+        _ => (SettingsPage::Sound, "Sound", "sound"),
+    };
+    if let Err(error) = run.platform.open_settings_page(page) {
+        return run.failure(&format!("open the {label} settings"), &error);
+    }
+    let title = format!("Opening {label} settings");
+    let card = run.status("success", icon, &title, None);
+    run.reply(card, format!("{title}."), 1500)
 }
 
 pub(super) fn dictate(run: &Run) -> Outcome {

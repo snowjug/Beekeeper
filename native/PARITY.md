@@ -48,8 +48,10 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Play, pause, next, previous, stop                            | done                                  |
 | Switch to an app, close this window                          | done (macOS: switching only)          |
 | Repeat that, copy that, system info, dark mode               | done (Linux dark mode: GNOME)         |
+| Shut down, restart, sleep                                    | done (asks, then 10 s to cancel)      |
+| Empty the Recycle Bin                                        | done (asks first)                     |
+| Wi-Fi, Bluetooth, display and sound settings pages           | done (Linux: GNOME)                   |
 | Daily briefing, task status                                  | read, answered "Not in this version"  |
-| Empty the Recycle Bin                                        | read, answered "Not in this version"  |
 | Organise, rename and undo files, suggest how to organise     | read, answered "Not in this version"  |
 | Writing from and pasting the clipboard, arranging windows    | read, answered "Not in this version"  |
 | Screenshot                                                   | done, previewed in Capture Studio     |
