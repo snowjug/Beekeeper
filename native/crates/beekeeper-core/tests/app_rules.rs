@@ -42,6 +42,28 @@ fn a_window_is_given_only_the_settings_that_its_page_reads() {
 }
 
 #[test]
+fn a_change_from_a_page_is_taken_where_every_value_fits_its_field() {
+    let current = settings::read_stored(Some(&json!({ "voice": { "ttsEnabled": false } })));
+    let change = json!({ "voice": { "wakeWord": true, "nothing": 1 },
+        "onboarding": { "completed": true } });
+    let next = settings::patched(&current, &change).expect("a change");
+    assert_eq!(next["voice"]["wakeWord"], true);
+    assert_eq!(next["voice"]["ttsEnabled"], false);
+    assert_eq!(next["voice"].get("nothing"), None);
+    assert_eq!(next["onboarding"]["completed"], true);
+    for change in [
+        json!({ "voice": { "wakeWord": "yes" } }),
+        json!({ "voice": { "ttsRate": 9 } }),
+        json!({ "voice": null }),
+        json!({ "hotkeys": { "assistant": "Alt+A" } }),
+        json!({ "nothing": {} }),
+        json!({ "ai": { "openAiEndpoint": "http://example.com" } }),
+    ] {
+        assert!(settings::patched(&current, &change).is_err(), "{change}");
+    }
+}
+
+#[test]
 fn a_microphone_chosen_in_the_electron_app_is_left_to_the_system() {
     let stored =
         json!({ "voice": { "micDeviceId": "an-id-of-the-electron-page", "language": "hi" } });

@@ -86,6 +86,35 @@ pub fn read_stored(raw: Option<&Value>) -> Value {
     Value::Object(read.collect())
 }
 
+/// The settings with a page's change in them (`settings:update`, `applySettingsPatch`): each value must fit its field,
+/// fields that there are none of are left out, and the hotkeys have a channel of their own.
+pub fn patched(current: &Value, patch: &Value) -> Result<Value, String> {
+    const REFUSED: &str = "The settings don't take that.";
+    let mut next = current.clone();
+    for (name, values) in patch.as_object().ok_or(REFUSED)? {
+        let section = &SCHEMA["properties"][name.as_str()];
+        if name == "hotkeys" || section.is_null() {
+            return Err(REFUSED.to_string());
+        }
+        for (key, value) in values.as_object().ok_or(REFUSED)? {
+            let field = field(name, key);
+            if field.is_null() {
+                continue;
+            }
+            if !fits(field, value) {
+                return Err(REFUSED.to_string());
+            }
+            next[name.as_str()][key.as_str()] = value.clone();
+        }
+        next[name.as_str()] = schema::read(section, Some(&next[name.as_str()]))
+            .ok()
+            .flatten()
+            .filter(|read| refined(name, read))
+            .ok_or(REFUSED)?;
+    }
+    Ok(next)
+}
+
 /// The checks of the schema that JSON Schema cannot say (`.refine`).
 fn refined(section: &str, value: &Value) -> bool {
     match section {
